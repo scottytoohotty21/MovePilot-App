@@ -18944,7 +18944,6 @@ function splitCompletionRowIntoAmPm(row) {
 
     manualSchedule.push(amRow, pmRow);
 }
-
 function updateScheduleDay(id, field, value) {
     manualSchedule = manualSchedule.map(function(day) {
         if (day.id !== id) return day;
@@ -18952,119 +18951,35 @@ function updateScheduleDay(id, field, value) {
         let updatedDay;
 
         if (field === "men" || field === "vans") {
-            updatedDay = { ...day, [field]: Math.max(0, Number(value) || 0) };
+            updatedDay = {
+                ...day,
+                [field]: Math.max(0, Number(value) || 0)
+            };
         } else if (field === "nightsOut") {
-            updatedDay = { ...day, nightsOut: !!value };
+            updatedDay = {
+                ...day,
+                nightsOut: !!value
+            };
         } else if (field === "dayPart") {
             const nextHours = value === "Full Day" ? 8 : 4;
-            updatedDay = { ...day, dayPart: value, hours: nextHours };
+
+            updatedDay = {
+                ...day,
+                dayPart: value,
+                hours: nextHours
+            };
         } else {
-            updatedDay = { ...day, [field]: value };
+            updatedDay = {
+                ...day,
+                [field]: value
+            };
         }
 
         return updatedDay;
     });
 
-    const row = manualSchedule.find(function(day) {
-        return day.id === id;
-    });
-
-    if (row && field === "completionWindow") {
-        const updatedRow = manualSchedule.find(function(day) {
-            return day.id === id;
-        });
-
-        if (shouldAutoSplitCompletionRow(updatedRow)) {
-            splitCompletionRowIntoAmPm(updatedRow);
-        }
-    }
-
-    if (row && field === "dayPart") {
-        if (value === "AM") {
-            const updated = manualSchedule.find(function(day) {
-                return day.id === id;
-            });
-            const existingTaskMode = getPlannerTaskMode(updated);
-
-            updated.hours = 4;
-            updated.task = existingTaskMode === "pack"
-                ? updated.task
-                : "Commence loading";
-            updated.legs = updated.legs || [];
-            ensurePmPair(updated);
-        }
-
-        if (value === "PM") {
-            const updated = manualSchedule.find(function(day) {
-                return day.id === id;
-            });
-            updated.hours = 4;
-            updated.task = "Deliver";
-            updated.legs = updated.legs || [];
-
-            const hasAm = manualSchedule.some(function(day) {
-                return day.groupId === updated.groupId && day.dayPart === "AM";
-            });
-
-            if (!hasAm) {
-                manualSchedule.push({
-                    id: createId(),
-                    groupId: updated.groupId,
-                    dayPart: "AM",
-                    task: "Commence loading",
-                    completionWindow: "None",
-                    date: updated.date || "",
-                    men: updated.men,
-                    vans: updated.vans,
-                    hours: 4,
-                    nightsOut: false,
-                    overtimeHours: 0,
-                    operatingBranch: updated.operatingBranch || "",
-                    legs: [
-                        createEmptyScheduleLeg("Depot", "Collection Address", 0),
-                        createEmptyScheduleLeg("Collection Address", "Delivery Address", 0)
-                    ]
-                });
-            }
-        }
-
-        if (value === "Full Day") {
-            manualSchedule = manualSchedule.filter(function(day) {
-                return day.groupId !== row.groupId || day.id === row.id;
-            });
-
-            manualSchedule = manualSchedule.map(function(day) {
-                if (day.id !== row.id) return day;
-
-                const existingTask = String(day.task || "").trim();
-                const existingTaskMode = getPlannerTaskMode(day);
-
-                const fullDayTask = existingTaskMode === "pack"
-                    ? existingTask || "Pack"
-                    : "Load and Deliver";
-
-                return {
-                    ...day,
-                    dayPart: "Full Day",
-                    hours: 8,
-                    task: fullDayTask,
-                    legs: Array.isArray(day.legs) && day.legs.length
-                        ? day.legs
-                        : [
-                            createEmptyScheduleLeg("Depot", "Collection Address", 0),
-                            createEmptyScheduleLeg("Collection Address", "Delivery Address", 0),
-                            createEmptyScheduleLeg("Delivery Address", "Depot", 0)
-                        ]
-                };
-            });
-        }
-
-        normalizeGroup(row.groupId);
-    }
-
     commitManualScheduleEdit();
 }
-
 function minutesToClock(totalMinutes) {
     const mins = Math.max(0, Math.round(Number(totalMinutes || 0)));
     const h = Math.floor(mins / 60);
