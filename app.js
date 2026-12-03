@@ -12700,9 +12700,23 @@ function getAgilityDrValue(entry) {
 function getAgilityInventoryRowHtml(entry) {
     const room = entry.roomName || "";
     const item = entry.itemName || entry.displayName || entry.item || "";
-    const size = entry.unitVolume || "";
+
+    const unitVolume = Number(
+        entry.unitVolume ||
+        entry.volume ||
+        0
+    );
+
+    const totalVolume = Number(
+        entry.totalVolume ||
+        (unitVolume * Number(entry.qty || 0)) ||
+        0
+    );
+
+    const sizeCbm = formatCbmFromCuft(unitVolume);
+    const totalCbm = formatCbmFromCuft(totalVolume);
+
     const qty = entry.qty || "";
-    const total = entry.totalVolume || "";
     const cond = getAgilityConditionCode(entry.damage);
     const packedBy = "";
     const dr = getAgilityDrValue(entry);
@@ -12713,9 +12727,9 @@ function getAgilityInventoryRowHtml(entry) {
         <tr>
             <td>${escapeHtml(room)}</td>
             <td>${escapeHtml(item)}</td>
-            <td class="num">${escapeHtml(String(size))}</td>
+            <td class="num">${escapeHtml(sizeCbm)}</td>
             <td class="num">${escapeHtml(String(qty))}</td>
-            <td class="num">${escapeHtml(String(total))}</td>
+            <td class="num">${escapeHtml(totalCbm)}</td>
             <td>${escapeHtml(cond)}</td>
             <td>${escapeHtml(packedBy)}</td>
             <td class="num">${escapeHtml(dr)}</td>
@@ -12724,7 +12738,6 @@ function getAgilityInventoryRowHtml(entry) {
         </tr>
     `;
 }
-
 function getAgilityInventoryTablesHtml(filteredItems) {
     const activeItems = Array.isArray(filteredItems)
         ? filteredItems.filter(function(entry) {
