@@ -1382,42 +1382,7 @@ function createJobFromCRMRecord(record = {}) {
         accountType: record.accountType || "standard"
     });
 }
-```javascript
-// -----------------------------------------------------------------------------
-// Temporary CRM structure test
-// -----------------------------------------------------------------------------
-function testCRMRecord() {
-    const testRecord = {
-        crmId: "TEST-CRM-001",
-        accountType: "standard",
 
-        customer: {
-            salutation: "Dr",
-            firstName: "Jane",
-            surname: "Smith",
-            homePhone: "01234 567890",
-            mobilePhone: "07123 456789",
-            email: "jane.smith@example.com"
-        },
-
-        collection: {
-            line1: "1 Example Street",
-            line3: "Birmingham",
-            country: "United Kingdom"
-        },
-
-        delivery: {
-            line1: "2 Example Road",
-            line3: "Solihull",
-            country: "United Kingdom",
-            contactName: "",
-            contactPhone: ""
-        }
-    };
-
-    return createJobFromCRMRecord(testRecord);
-}
-```
 
 // -----------------------------------------------------------------------------
 // Runtime state and local storage
