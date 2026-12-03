@@ -12040,13 +12040,7 @@ function getAgilityCorporatePdfCss() {
             font-size: 8pt;
         }
 
-        .agility-page-number {
-            text-align: right;
-            font-size: 6.5pt;
-            color: #4b5563;
-            margin-top: 3mm;
-        }
-            .agility-additional-signature {
+                    .agility-additional-signature {
     margin-top: 4mm;
     font-size: 8pt;
     font-weight: 700;
