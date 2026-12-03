@@ -12739,12 +12739,8 @@ function getAgilityInventoryTablesHtml(filteredItems) {
         })
         : [];
 
-    const standardItems = activeItems.filter(function(entry) {
-    return String(entry.kind || "").toLowerCase() !== "misc";
-});
-    const additionalItems = activeItems.filter(function(entry) {
-    return String(entry.kind || "").toLowerCase() === "misc";
-});
+    const standardItems = activeItems;
+    
 
     const renderTableRows = function(items) {
         if (!items.length) {
