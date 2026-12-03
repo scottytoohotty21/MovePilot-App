@@ -1256,45 +1256,7 @@ function createJobFromCRMRecord(record = {}) {
 }
 ```
 ```javascript
-// -----------------------------------------------------------------------------
-// Temporary CRM import test
-// Remove after the CRM receiving structure has been verified.
-// -----------------------------------------------------------------------------
-function testCRMImport() {
-    const testRecord = {
-        crmId: "TEST-CRM-001",
-        accountType: "standard",
 
-        customer: {
-            salutation: "Dr",
-            firstName: "Jane",
-            surname: "Smith",
-            homePhone: "01234 567890",
-            mobilePhone: "07123 456789",
-            email: "jane.smith@example.com"
-        },
-
-        collection: {
-            line1: "1 Example Street",
-            line3: "Birmingham",
-            country: "United Kingdom"
-        },
-
-        delivery: {
-            line1: "2 Example Road",
-            line3: "Solihull",
-            country: "United Kingdom",
-            contactName: "",
-            contactPhone: ""
-        }
-    };
-
-    const testJob = createJobFromCRMRecord(testRecord);
-
-    console.log("CRM IMPORT TEST RESULT:", testJob);
-
-    return testJob;
-}
 ```
 // -----------------------------------------------------------------------------
 // Default survey data shapes
