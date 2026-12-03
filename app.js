@@ -16983,14 +16983,30 @@ function renderScheduleModeSelector() {
         const description = existing.querySelector(".schedule-mode-description");
 
         if (manualButton) {
-            manualButton.style.fontWeight = mode === "manual" ? "700" : "500";
-            manualButton.style.opacity = mode === "manual" ? "1" : "0.65";
-        }
+    const active = mode === "manual";
 
-        if (autoButton) {
-            autoButton.style.fontWeight = mode === "auto" ? "700" : "500";
-            autoButton.style.opacity = mode === "auto" ? "1" : "0.65";
-        }
+    manualButton.style.fontWeight = active ? "700" : "500";
+    manualButton.style.opacity = "1";
+    manualButton.style.background = active ? "#d6a63a" : "#ffffff";
+    manualButton.style.color = active ? "#1f2937" : "#334155";
+    manualButton.style.borderColor = active ? "#c49325" : "#cbd5e1";
+    manualButton.style.boxShadow = active
+        ? "0 1px 3px rgba(0,0,0,0.12)"
+        : "none";
+}
+
+if (autoButton) {
+    const active = mode === "auto";
+
+    autoButton.style.fontWeight = active ? "700" : "500";
+    autoButton.style.opacity = "1";
+    autoButton.style.background = active ? "#d6a63a" : "#ffffff";
+    autoButton.style.color = active ? "#1f2937" : "#334155";
+    autoButton.style.borderColor = active ? "#c49325" : "#cbd5e1";
+    autoButton.style.boxShadow = active
+        ? "0 1px 3px rgba(0,0,0,0.12)"
+        : "none";
+}
 
         if (description) {
             description.textContent = mode === "auto"
@@ -17006,12 +17022,13 @@ function renderScheduleModeSelector() {
     wrapper.id = "schedule-mode-selector";
 
     wrapper.style.cssText = [
-        "margin: 0 0 16px 0",
-        "padding: 14px 16px",
-        "border: 1px solid #dbe3ec",
-        "border-radius: 12px",
-        "background: #f8fafc"
-    ].join(";");
+    "margin: 0 0 16px 0",
+    "padding: 14px 16px",
+    "border: 1px solid #d6a63a",
+    "border-radius: 12px",
+    "background: #fff9e8",
+    "box-shadow: 0 1px 3px rgba(214,166,58,0.12)"
+].join(";");
 
     wrapper.innerHTML = `
         <div style="
