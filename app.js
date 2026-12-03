@@ -12414,6 +12414,12 @@ we will confirm with you shortly subject to availability.
                                         ${escapeHtml(ownerPackedCbm)}
                                     </td>
                                 </tr>
+                                <tr>
+    <td>Total volume</td>
+    <td class="agility-summary-value">
+        ${escapeHtml(pdfContext.totalVolumeCbm)}
+    </td>
+</tr>
                             </table>
                         </div>
                     </div>
