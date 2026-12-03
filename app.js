@@ -1176,7 +1176,126 @@ const inventoryCategories = {
     ]
 };
 
+```javascript
+// -----------------------------------------------------------------------------
+// CRM import foundation
+// Converts a standard incoming CRM customer record into a MovePilot job.
+// This does not connect to a CRM yet.
+// -----------------------------------------------------------------------------
+function createJobFromCRMRecord(record = {}) {
+    const customer = record.customer || {};
+    const collection = record.collection || {};
+    const delivery = record.delivery || {};
 
+    const newProperties = createDefaultProperties();
+
+    // Collection address
+    if (newProperties[0]) {
+        newProperties[0].salutation = customer.salutation || "";
+        newProperties[0].firstName = customer.firstName || "";
+        newProperties[0].surname = customer.surname || "";
+        newProperties[0].homePhone = customer.homePhone || "";
+        newProperties[0].mobilePhone = customer.mobilePhone || "";
+        newProperties[0].email = customer.email || "";
+
+        newProperties[0].line1 = collection.line1 || "";
+        newProperties[0].line3 = collection.line3 || "";
+        newProperties[0].country =
+            collection.country || "United Kingdom";
+
+        newProperties[0].clientName = [
+            customer.firstName || "",
+            customer.surname || ""
+        ].filter(Boolean).join(" ");
+    }
+
+    // Delivery address
+    if (newProperties[1]) {
+        newProperties[1].line1 = delivery.line1 || "";
+        newProperties[1].line3 = delivery.line3 || "";
+        newProperties[1].country =
+            delivery.country || "United Kingdom";
+        newProperties[1].contactName = delivery.contactName || "";
+        newProperties[1].contactPhone = delivery.contactPhone || "";
+    }
+
+    const displayName = [
+        customer.firstName || "",
+        customer.surname || ""
+    ].filter(Boolean).join(" ").trim();
+
+    return createEmptyJob({
+        ref: record.ref || "",
+        name: displayName.toUpperCase(),
+
+        properties: newProperties,
+        addresses: newProperties,
+
+        customer: {
+            displayName: displayName.toUpperCase(),
+            firstName: customer.firstName || "",
+            surname: customer.surname || "",
+            salutation: customer.salutation || "",
+            homePhone: customer.homePhone || "",
+            mobilePhone: customer.mobilePhone || "",
+            email: customer.email || ""
+        },
+
+        sync: {
+            uploaded: false,
+            lastUploadedAt: "",
+            cloudId: "",
+            crmId: record.crmId || ""
+        },
+
+        // Keep account type generic.
+        // "agility" will later select the Agility output format,
+        // but does not change the customer import structure.
+        accountType: record.accountType || "standard"
+    });
+}
+```
+```javascript
+// -----------------------------------------------------------------------------
+// Temporary CRM import test
+// Remove after the CRM receiving structure has been verified.
+// -----------------------------------------------------------------------------
+function testCRMImport() {
+    const testRecord = {
+        crmId: "TEST-CRM-001",
+        accountType: "standard",
+
+        customer: {
+            salutation: "Dr",
+            firstName: "Jane",
+            surname: "Smith",
+            homePhone: "01234 567890",
+            mobilePhone: "07123 456789",
+            email: "jane.smith@example.com"
+        },
+
+        collection: {
+            line1: "1 Example Street",
+            line3: "Birmingham",
+            country: "United Kingdom"
+        },
+
+        delivery: {
+            line1: "2 Example Road",
+            line3: "Solihull",
+            country: "United Kingdom",
+            contactName: "",
+            contactPhone: ""
+        }
+    };
+
+    const testJob = createJobFromCRMRecord(testRecord);
+
+    console.log("CRM IMPORT TEST RESULT:", testJob);
+
+    return testJob;
+}
+```
 // -----------------------------------------------------------------------------
 // Default survey data shapes
 // -----------------------------------------------------------------------------
