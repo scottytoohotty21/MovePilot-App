@@ -12742,6 +12742,9 @@ function getAgilityInventoryTablesHtml(filteredItems) {
     const standardItems = activeItems.filter(function(entry) {
         return String(entry.kind || "").toLowerCase() !== "misc";
     });
+    const additionalItems = activeItems.filter(function(entry) {
+    return String(entry.kind || "").toLowerCase() === "misc";
+});
 
     const renderTableRows = function(items) {
         if (!items.length) {
@@ -12757,22 +12760,30 @@ function getAgilityInventoryTablesHtml(filteredItems) {
         return items.map(getAgilityInventoryRowHtml).join("");
     };
 
-    const additionalRows = Array.from({ length: 14 }, function() {
-        return `
-            <tr>
-                <td>&nbsp;</td>
-                <td>&nbsp;</td>
-                <td>&nbsp;</td>
-                <td>&nbsp;</td>
-                <td>&nbsp;</td>
-                <td>&nbsp;</td>
-                <td>&nbsp;</td>
-               <td>&nbsp;</td>
-                <td>&nbsp;</td>
-                <td>&nbsp;</td>
-            </tr>
-        `;
-    }).join("");
+   const blankAdditionalRow = function() {
+    return `
+        <tr>
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+        </tr>
+    `;
+};
+
+const additionalRows = [
+    additionalItems.map(getAgilityInventoryRowHtml).join(""),
+    Array.from(
+        { length: Math.max(0, 14 - additionalItems.length) },
+        blankAdditionalRow
+    ).join("")
+].join("");
 
     const tableHead = `
         <colgroup>
