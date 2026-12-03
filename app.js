@@ -12630,10 +12630,7 @@ we will confirm with you shortly subject to availability.
                     take you over your allowances and increase charges.
                 </div>
 
-                <div class="agility-page-number">
-                    Page 1 of 2
-                </div>
-
+                
             </div>
 
             <!-- =========================================
@@ -12646,10 +12643,7 @@ we will confirm with you shortly subject to availability.
                     pdfContext.filteredItems
                 )}
 
-                <div class="agility-page-number">
-                    Page 2 of 2
-                </div>
-
+                
             </div>
 
         </div>
