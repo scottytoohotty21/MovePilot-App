@@ -1382,7 +1382,7 @@ function createJobFromCRMRecord(record = {}) {
         accountType: record.accountType || "standard"
     });
 }
-
+```javascript
 // -----------------------------------------------------------------------------
 // Temporary CRM structure test
 // -----------------------------------------------------------------------------
@@ -1417,7 +1417,7 @@ function testCRMRecord() {
 
     return createJobFromCRMRecord(testRecord);
 }
-
+```
 
 // -----------------------------------------------------------------------------
 // Runtime state and local storage
