@@ -2253,11 +2253,24 @@ ${isStoreAddress ? `
         <div class="grid grid-cols-12 gap-3">
   <div class="col-span-2">
     <label class="mini-label">Salutation</label>
-    <select ${status} onchange="updatePropData('salutation', this.value)" class="input-field">
+    <select ${status} aria-label="Salutation" onchange="changeAddressSalutation(this.value)" class="input-field">
         <option value="">-Select-</option>
-        ${SALUTATIONS.map(s => `<option value="${s}" ${prop.salutation===s?'selected':''}>${s}</option>`).join('')}
+        ${(prop.salutation && !SALUTATIONS.includes(prop.salutation)
+            ? [...SALUTATIONS, prop.salutation] : SALUTATIONS).map(s =>
+            `<option value="${escapeHtml(s)}" ${prop.salutation === s ? 'selected' : ''}>${escapeHtml(s)}</option>`).join('')}
     </select>
 </div>
+${(prop.salutation === "Other" || (prop.salutation && !SALUTATIONS.includes(prop.salutation))) ? `
+<div class="col-span-12" style="grid-row:auto">
+    <label class="mini-label" for="manual-custom-salutation">Custom title</label>
+    <input type="text" id="manual-custom-salutation" ${status} maxlength="300"
+        class="input-field" placeholder="e.g. Wing Commander" autocomplete="off"
+        value="${prop.salutation === "Other" ? "" : escapeHtml(prop.salutation)}"
+        onchange="saveCustomAddressSalutation(this)" aria-describedby="manual-custom-salutation-error">
+    <small id="manual-custom-salutation-error" role="alert" hidden style="color:#991b1b">
+        Use plain text without angle brackets or double quotes.
+    </small>
+</div>` : ""}
 <div class="col-span-5">
     <label class="mini-label">First Name</label>
     <input type="text" ${status} oninput="updatePropData('firstName', this.value)" class="input-field" value="${prop.firstName || ''}">
@@ -5111,7 +5124,7 @@ function showSequenceCopyFeedback() {
     const feedbackEl = document.getElementById("sequence-copy-feedback");
     if (!feedbackEl) return;
 
-    feedbackEl.innerText = "Sequence copied with inventory and additional costs.";
+    feedbackEl.innerText = "Sequence copied with inventory and add-ons.";
     feedbackEl.classList.add("show");
 
     if (sequenceCopyFeedbackTimer) {
@@ -5280,6 +5293,41 @@ function updatePropData(f, v) {
         const hdrName = document.getElementById('hdr-name');
         if (hdrName) hdrName.innerText = currentJob.customer.displayName || currentJob.name || "";
     }
+}
+
+function persistAddressSalutation(value) {
+    updatePropData("salutation", value);
+    if (!currentJob.customer) currentJob.customer = {};
+    currentJob.customer.salutation = value;
+    return saveToDevice();
+}
+
+function changeAddressSalutation(value) {
+    persistAddressSalutation(value);
+    renderAddressUI();
+    if (value === "Other") {
+        const custom = document.getElementById("manual-custom-salutation");
+        if (custom) custom.focus();
+    }
+}
+
+function saveCustomAddressSalutation(input) {
+    const value = input.value.trim();
+    const error = document.getElementById("manual-custom-salutation-error");
+    if (/[<>"\x00-\x1F\x7F]/.test(value)) {
+        input.setAttribute("aria-invalid", "true");
+        error.textContent = "Use plain text without angle brackets or double quotes.";
+        error.hidden = false;
+        return;
+    }
+    input.removeAttribute("aria-invalid");
+    error.hidden = true;
+    if (!persistAddressSalutation(value || "Other")) {
+        error.textContent = "The title could not be saved on this device.";
+        error.hidden = false;
+        return;
+    }
+    input.value = value;
 }
 
 function handleStorageLocationChange(value) {
@@ -7612,9 +7660,105 @@ function handleDashboardImportClick(event) {
     pulseDashboardButton(btn);
     triggerHaptic("light");
 
-    if (typeof downloadFromCloud === "function") {
-        downloadFromCloud();
+    const picker = document.getElementById("crm-import-file");
+    if (!picker) return;
+    picker.value = "";
+    picker.click();
+}
+
+// The prototype accepts a single local MovePilot CRM record, not a live BODS connection.
+function readCRMJobRecord(raw) {
+    const parsed = JSON.parse(raw.replace(/^\uFEFF/, ""));
+    const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
+    if (!isObject(parsed) || !isObject(parsed.customer) ||
+        !isObject(parsed.collection) || !isObject(parsed.delivery)) {
+        throw new Error("Expected one CRM record with customer, collection and delivery details.");
     }
+
+    function copyFields(source, fields) {
+        const result = {};
+        for (const field of fields) {
+            const value = source[field];
+            if (value === undefined || value === null) continue;
+            // These legacy dashboard and address fields render strings into HTML.
+            if (typeof value !== "string" || value.length > 300 || /[<>"\x00-\x1F\x7F]/.test(value)) {
+                throw new Error("A CRM field contains unsupported text: " + field + ".");
+            }
+            result[field] = value.trim();
+        }
+        return result;
+    }
+
+    const record = copyFields(parsed, ["crmId", "ref", "accountType"]);
+    record.customer = copyFields(parsed.customer, ["salutation", "firstName", "surname", "homePhone", "mobilePhone", "email"]);
+    record.collection = copyFields(parsed.collection, ["line1", "line3", "country"]);
+    record.delivery = copyFields(parsed.delivery, ["line1", "line3", "country", "contactName", "contactPhone"]);
+
+    if (!record.crmId || !(record.customer.firstName || record.customer.surname)) {
+        throw new Error("The CRM record needs a CRM ID and a customer name.");
+    }
+    return record;
+}
+
+function handleCRMFileSelection(event) {
+    const picker = event.target;
+    const file = picker.files && picker.files[0];
+    picker.value = "";
+    if (!file) return;
+
+    const banner = document.getElementById("crm-import-feedback");
+    function warn(message) {
+        if (banner) {
+            banner.textContent = message;
+            banner.hidden = false;
+            banner.scrollIntoView({block: "nearest"});
+        }
+        showAppModal({title: "CRM import", message: message});
+    }
+    if (!/\.json$/i.test(file.name) || file.size > 256 * 1024) {
+        warn("Choose a CRM JSON file no larger than 256 KB.");
+        return;
+    }
+
+    const reader = new FileReader();
+    reader.onerror = () => warn("Could not read this file. No survey was added.");
+    reader.onload = function() {
+        let record;
+        try {
+            record = readCRMJobRecord(String(reader.result || ""));
+        } catch (error) {
+            warn(error instanceof SyntaxError
+                ? "This file is not valid JSON. No survey was added."
+                : error.message);
+            return;
+        }
+
+        if (storageHealth.jobsReadFailed) {
+            warn("Saved surveys could not be read safely. No survey was added.");
+            return;
+        }
+        if (jobs.some(job => job.sync && job.sync.crmId === record.crmId)) {
+            warn("This CRM record already has a survey on this device. The existing survey was not changed.");
+            return;
+        }
+
+        const job = createJobFromCRMRecord(record);
+        while (jobs.some(existing => String(existing.id) === String(job.id))) job.id++;
+        jobs.push(job);
+        if (!saveToDevice()) {
+            jobs.pop();
+            warn("The survey could not be saved on this device. No survey was added.");
+            return;
+        }
+
+        if (banner) {
+            banner.hidden = true;
+            banner.textContent = "";
+        }
+        renderDashboard();
+        openJob(job.id);
+    };
+    reader.readAsText(file);
 }
 
 function handleDashboardManualClick(event) {
@@ -14320,6 +14464,7 @@ const AVAILABILITY_RATE_TABLE = {
 };
 
 let quotePricingSaved = false;
+let quotePriceLastSavedKey = "";
 
 function ensureCostingStore() {
     if (!currentJob) return;
@@ -14865,6 +15010,12 @@ if (needsHeavyLiftingTeam && existingHeavyLiftingLine) {
     existingHeavyLiftingLine.needsCostEntry = Number(existingHeavyLiftingLine.unitCost || 0) <= 0;
 }
 }
+const QUOTE_LINKED_QUANTITY_LABELS = new Set(["Vans", "Crew", "Cartons", "Export Wrap", "Overtime", "Nights Out"]);
+
+function quoteUsesLinkedQuantity(line) {
+    return !line.manualCoreRow && QUOTE_LINKED_QUANTITY_LABELS.has(line.label);
+}
+
 function syncQuotePricingFromSchedule(sequenceId) {
     const state = ensureQuoteSequenceState(sequenceId);
     if (!state || !Array.isArray(state.pricingLines)) return;
@@ -14889,14 +15040,18 @@ function syncQuotePricingFromSchedule(sequenceId) {
           )
         : 0;
 
-    state.pricingLines = state.pricingLines.map(function(line) {
-        if (line.label === "Vans") return { ...line, qty: scheduleTotals.vans };
-        if (line.label === "Crew") return { ...line, qty: scheduleTotals.crew };
-        if (line.label === "Cartons") return { ...line, qty: cartonQty };
-        if (line.label === "Export Wrap") return { ...line, qty: exportWrapQty };
-        if (line.label === "Overtime") return { ...line, qty: scheduleTotals.overtime };
-        if (line.label === "Nights Out") return { ...line, qty: scheduleTotals.nightsOut };
-        return line;
+    const linkedQuantities = {
+        "Vans": scheduleTotals.vans,
+        "Crew": scheduleTotals.crew,
+        "Cartons": cartonQty,
+        "Export Wrap": exportWrapQty,
+        "Overtime": scheduleTotals.overtime,
+        "Nights Out": scheduleTotals.nightsOut
+    };
+    state.pricingLines.forEach(function(line) {
+        if (quoteUsesLinkedQuantity(line) && !line.manualCoreQuantity) {
+            line.qty = linkedQuantities[line.label];
+        }
     });
 }
 
@@ -14910,11 +15065,44 @@ function calcQuoteCoreCostTotal(sequenceId) {
     }, 0);
 }
 
+// Draft mapping only: BODS field codes must be confirmed before Upload is connected.
+function getQuoteAddonCustomerPricePence(line) {
+    if (Number.isSafeInteger(line.customerTotalPricePence) && line.customerTotalPricePence >= 0) {
+        return line.customerTotalPricePence;
+    }
+    // Preserve the quoted full line amount on older quantity-based customer prices.
+    const oldUnitPrice = line.customerUnitPricePence;
+    const oldQuantity = Number(line.qty || 0);
+    const oldTotal = oldUnitPrice * oldQuantity;
+    return Number.isSafeInteger(oldUnitPrice) && oldUnitPrice >= 0 &&
+        Number.isSafeInteger(oldQuantity) && oldQuantity > 0 && Number.isSafeInteger(oldTotal) ? oldTotal : null;
+}
+
+function getQuoteAddonAmounts(line) {
+    const net = getQuoteAddonCustomerPricePence(line);
+    const vatBps = Number.isInteger(line.customerVatBps) && line.customerVatBps >= 0 && line.customerVatBps <= 10000
+        ? line.customerVatBps : 2000;
+    if (net === null || !Number.isSafeInteger(net * vatBps + 5000)) return null;
+    const vat = Math.floor((net * vatBps + 5000) / 10000);
+    if (!Number.isSafeInteger(net + vat)) return null;
+    return {quantity: 1, unitPricePence: net, netPence: net, vatRatePercent: vatBps / 100, vatPence: vat, grossPence: net + vat};
+}
+
+function buildBodsAddonDraftRows(sequenceId) {
+    return getQuoteAdditionalCostLines(sequenceId).flatMap(line => {
+        const description = String(line.label === "Custom" ? line.customLabel || "" : line.label || "").trim();
+        const amounts = getQuoteAddonAmounts(line);
+        return description && amounts ? [{
+            movePilotLineId: line.id, type: "Add-on", description,
+            ...amounts, currency: "GBP",
+            proposedBodsDefaults: {itemType: "Domestic", department: "HHGDS", costCentre: "Rem"},
+            accepted: false
+        }] : [];
+    });
+}
+
 function calcQuoteAdditionalCostTotal(sequenceId) {
-    return getQuoteAdditionalCostLines(sequenceId).reduce(function(sum, line) {
-        if (!line.label) return sum;
-        return sum + calcQuoteLineTotal(line);
-    }, 0);
+    return buildBodsAddonDraftRows(sequenceId).reduce((sum, row) => sum + row.netPence, 0) / 100;
 }
 
 function getQuoteCommercialTotals(sequenceId) {
@@ -15408,13 +15596,17 @@ function updateQuoteCommercialDisplays(sequenceId) {
 
     const totalCostsEl = document.getElementById("quote-totalCosts");
     const additionalEl = document.getElementById("quote-additionalCostsTotalDisplay");
-    const customerEl = document.getElementById("quote-customerPriceDisplay");
     const marginEl = document.getElementById("quote-grossMarginDisplay");
     const marginSubEl = document.getElementById("quote-grossMarginSub");
 
     if (totalCostsEl) totalCostsEl.textContent = quoteMoney(totals.totalCostBase);
     if (additionalEl) additionalEl.textContent = quoteMoney(totals.additionalCosts);
-    if (customerEl) customerEl.textContent = quoteMoney(totals.customerPrice);
+    const saveStatus = document.getElementById("quote-price-save-status");
+    if (saveStatus) {
+        const saved = quotePricingSaved && quotePriceLastSavedKey === String(currentJob?.id) + ":" + sequenceId;
+        saveStatus.textContent = saved ? "Saved to this survey" : "Saves to this survey only";
+        saveStatus.dataset.state = saved ? "saved" : "ready";
+    }
     if (marginEl) marginEl.textContent = quoteMoney(totals.grossMargin);
 
     if (marginSubEl) {
@@ -15423,10 +15615,92 @@ function updateQuoteCommercialDisplays(sequenceId) {
             : `Customer price minus total costs${quotePricingSaved ? " · saved" : " · unsaved changes"}`;
     }
 
+    renderOptionalQuoteCharges(ensureQuoteSequenceState(sequenceId));
     renderQuoteCommercialSummary(sequenceId);
     renderQuoteCompetitionCard(sequenceId);
     renderQuoteAdditionalBreakdown(sequenceId);
     renderQuoteAvailabilityPricingPanel(sequenceId);
+}
+
+const OPTIONAL_QUOTE_DEFAULT_BPS = Object.freeze({moveProtect: 1200, cpp: 1500});
+
+function renderOptionalQuoteCharges(state) {
+    const feedback = document.getElementById("quote-options-feedback");
+    const price = Math.round(Number(state.customerPrice || 0) * 100);
+    const base = Number.isSafeInteger(price) && price > 0 ? price : 0;
+    for (const key of Object.keys(OPTIONAL_QUOTE_DEFAULT_BPS)) {
+        const rate = document.querySelector('[data-charge-rate="' + key + '"]');
+        const amount = document.querySelector('[data-charge-amount="' + key + '"]');
+        const formula = document.querySelector('[data-charge-formula="' + key + '"]');
+        const reset = document.querySelector('[data-charge-reset="' + key + '"]');
+        const savedBps = state.optionalCustomerChargeRatesBps?.[key];
+        const bps = Number.isInteger(savedBps) && savedBps >= 0 && savedBps <= 10000
+            ? savedBps : OPTIONAL_QUOTE_DEFAULT_BPS[key];
+        const savedAmount = state.optionalCustomerChargesPence?.[key];
+        const manual = Number.isSafeInteger(savedAmount) && savedAmount >= 0;
+        const product = base * bps;
+        const calculated = base && Number.isSafeInteger(product + 5000) ? Math.floor((product + 5000) / 10000) : null;
+        const result = manual ? savedAmount : calculated;
+        rate.value = manual && base ? (savedAmount / base * 100).toFixed(2) : manual ? "" : String(bps / 100);
+        amount.value = result === null ? "" : (result / 100).toFixed(2);
+        reset.hidden = !manual;
+        rate.removeAttribute("aria-invalid");
+        amount.removeAttribute("aria-invalid");
+        const money = pence => "£" + quoteMoney(pence / 100);
+        formula.textContent = manual
+            ? "Manual amount: " + money(savedAmount) + (base ? " (about " + rate.value + "% of " + money(base) + ")" : "")
+            : calculated !== null ? String(bps / 10000) + " × " + money(base) + " = " + money(calculated)
+            : "Enter a quote price to calculate this charge.";
+    }
+    if (feedback) feedback.textContent = "";
+}
+
+function saveOptionalQuoteCharge(input, mode, key) {
+    const sequence = getQuoteSelectedSequence();
+    const feedback = document.getElementById("quote-options-feedback");
+    if (!sequence || !Object.prototype.hasOwnProperty.call(OPTIONAL_QUOTE_DEFAULT_BPS, key)) return;
+    const raw = mode === "reset" ? "" : input.value.trim();
+    if (mode !== "reset" && (!input.validity.valid || (raw && !/^\d+(?:\.\d{1,2})?$/.test(raw)))) {
+        input.setAttribute("aria-invalid", "true");
+        feedback.textContent = mode === "rate" ? "Enter a percentage from 0 to 100, with up to two decimal places." :
+            "Enter a non-negative amount with up to two decimal places.";
+        return;
+    }
+    const state = ensureQuoteSequenceState(sequence.id);
+    const previousRates = state.optionalCustomerChargeRatesBps;
+    const previousAmounts = state.optionalCustomerChargesPence;
+    const rates = {...previousRates};
+    const amounts = {...previousAmounts};
+    const [whole, fraction = ""] = raw.split(".");
+    const minor = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+    if (mode === "rate") {
+        if (raw) rates[key] = minor;
+        else delete rates[key];
+        delete amounts[key];
+    } else if (raw) amounts[key] = minor;
+    else delete amounts[key];
+    state.optionalCustomerChargeRatesBps = rates;
+    state.optionalCustomerChargesPence = amounts;
+    if (!saveToDevice()) {
+        state.optionalCustomerChargeRatesBps = previousRates;
+        state.optionalCustomerChargesPence = previousAmounts;
+        feedback.textContent = "Could not save this charge on the device.";
+        return;
+    }
+    renderOptionalQuoteCharges(state);
+    feedback.textContent = mode === "amount" && raw ? "Manual amount saved for this sequence." : "Percentage pricing saved for this sequence.";
+}
+
+// Unset and explicitly entered zero have the same numeric value for totals.
+function quotePriceInputValue(value, explicitlyEntered) {
+    const amount = Number(value || 0);
+    return Number.isFinite(amount) && (amount !== 0 || explicitlyEntered === true) ? amount : "";
+}
+
+function normalizeQuoteQuantityInput(input) {
+    if (input.value !== "" && Number.isFinite(input.valueAsNumber)) {
+        input.value = String(input.valueAsNumber);
+    }
 }
 
 function renderQuoteTabShellOnly() {
@@ -15442,7 +15716,7 @@ function renderQuoteTabShellOnly() {
     const notesInput = document.getElementById("quote-quoteNotesInput");
     const availabilityStatus = document.getElementById("quote-availabilityRefreshStatus");
 
-    if (customerInput) customerInput.value = Number(state.customerPrice || 0);
+    if (customerInput) customerInput.value = quotePriceInputValue(state.customerPrice, state.customerPriceEntered);
     if (notesInput) notesInput.value = state.quoteNotes || "";
 
     if (availabilityStatus) {
@@ -15484,6 +15758,7 @@ function handleQuoteCustomerPriceChange(value) {
 
     const state = ensureQuoteSequenceState(seq.id);
     state.customerPrice = Number(value || 0);
+    state.customerPriceEntered = value !== "";
     quotePricingSaved = false;
     saveToDevice();
     updateQuoteCommercialDisplays(String(seq.id));
@@ -15515,12 +15790,8 @@ async function handleQuoteCreateQuote() {
         })
         .join("\n");
 
-    const additionalLines = getQuoteAdditionalCostLines(sequenceId)
-        .filter(function(line) { return !!line.label; })
-        .map(function(line) {
-            const label = getQuoteLineLabel(line) || line.label || "Line";
-            return label + ": £" + quoteMoney(calcQuoteLineTotal(line));
-        })
+    const additionalLines = buildBodsAddonDraftRows(sequenceId)
+        .map(row => row.description + ": £" + quoteMoney(row.netPence / 100) + " excl VAT")
         .join("\n");
 
     const quoteText =
@@ -15625,14 +15896,28 @@ async function handleQuoteSavePricing() {
     const sequenceId = String(seq.id);
     ensureQuoteSequenceState(sequenceId);
 
-    quotePricingSaved = true;
-    saveToDevice();
+    quotePricingSaved = saveToDevice();
+    quotePriceLastSavedKey = quotePricingSaved ? String(currentJob.id) + ":" + sequenceId : "";
     updateQuoteCommercialDisplays(sequenceId);
-
-    await appAlert("Pricing saved.", "Pricing Saved");
+    if (!quotePricingSaved) {
+        const status = document.getElementById("quote-price-save-status");
+        if (status) {
+            status.textContent = "Could not save on this device";
+            status.dataset.state = "error";
+        }
+    }
 }
 
 function bindQuoteShellEvents() {
+    document.querySelectorAll("[data-charge-rate]").forEach(input => {
+        input.onchange = () => saveOptionalQuoteCharge(input, "rate", input.dataset.chargeRate);
+    });
+    document.querySelectorAll("[data-charge-amount]").forEach(input => {
+        input.onchange = () => saveOptionalQuoteCharge(input, "amount", input.dataset.chargeAmount);
+    });
+    document.querySelectorAll("[data-charge-reset]").forEach(button => {
+        button.onclick = () => saveOptionalQuoteCharge(button, "reset", button.dataset.chargeReset);
+    });
     const sequenceSelect = document.getElementById("quote-sequenceSelect");
     const customerInput = document.getElementById("quote-customerPriceInput");
     const notesInput = document.getElementById("quote-quoteNotesInput");
@@ -15802,32 +16087,14 @@ function getAvailabilityPricingState(sequenceId) {
 function renderQuoteAdditionalBreakdown(sequenceId) {
     const target = document.getElementById("quote-additionalCostsBreakdownCard");
     if (!target) return;
-
-    const lines = getQuoteAdditionalCostLines(sequenceId).filter(function(line) {
-        return !!line.label;
-    });
-
-    if (!lines.length) {
-        target.innerHTML = `
-            <div class="document-block">
-                <div class="document-heading">Optional Additional Cost Services</div>
-                <div class="document-empty">No optional services added</div>
-            </div>
-        `;
+    const rows = buildBodsAddonDraftRows(sequenceId);
+    if (!rows.length) {
+        target.textContent = "No priced add-ons yet.";
         return;
     }
-
-    target.innerHTML = `
-        <div class="document-block">
-            <div class="document-heading">Optional Additional Cost Services</div>
-            <div class="document-lines">
-                ${lines.map(function(line) {
-                    const label = line.customLabel || (line.label === "Custom" ? "Custom" : line.label);
-                    return `<div class="document-line">• ${escapeHtml(label)} — ${quoteMoney(calcQuoteLineTotal(line))}</div>`;
-                }).join("")}
-            </div>
-        </div>
-    `;
+    target.innerHTML = `<div class="document-lines">
+      ${rows.map(row => `<div class="document-line">${escapeHtml(row.description)}: £${quoteMoney(row.grossPence / 100)} incl. VAT</div>`).join("")}
+    </div>`;
 }
 
 function getScheduleRowDateValue(row) {
@@ -15926,6 +16193,111 @@ function supersededRenderQuoteAvailabilityPanel(sequenceId) {
         </div>
     `;
 }
+const QUOTE_STORAGE_CAPACITY_CUFT = 250;
+
+function getQuoteStorageRental(sequence) {
+    if (!sequence || getLoadingScenarioFromMoveType(sequence.moveType) !== "intoStore") return null;
+    const store = getStoreProperty();
+    const storeId = store ? String(store.id) : null;
+    const deliveries = Array.isArray(sequence.deliveries) ? sequence.deliveries.map(String) : [];
+    const storeOnly = !!storeId && deliveries.length === 1 && deliveries[0] === storeId;
+    let storedHundredths = 0;
+    let unassigned = false;
+    for (const item of getRawInventoryItemsForSequence(sequence.id)) {
+        if (item.excluded) continue;
+        const volume = Number(item.totalVolume || (Number(item.unitVolume || 0) * Number(item.qty || 0)));
+        if (!Number.isFinite(volume) || volume <= 0) continue;
+        const destination = String(item.deliveryId || "");
+        if (storeId && (destination === storeId || (!destination && storeOnly))) {
+            storedHundredths += Math.round(volume * 100);
+        } else if (!destination || !getPropertyById(destination)) {
+            unassigned = true;
+        }
+    }
+    const storedVolumeCuft = storedHundredths / 100;
+    const suggestedContainers = Math.ceil(storedVolumeCuft / QUOTE_STORAGE_CAPACITY_CUFT);
+    const storage = ensureQuoteSequenceState(sequence.id).storageRental || {};
+    const override = Number.isSafeInteger(storage.containerOverride) && storage.containerOverride >= 0 ? storage.containerOverride : null;
+    const rate = Number.isSafeInteger(storage.weeklyRatePence) && storage.weeklyRatePence >= 0 ? storage.weeklyRatePence : null;
+    const containerCount = override ?? suggestedContainers;
+    return {
+        storedVolumeCuft, suggestedContainers, override, containerCount,
+        weeklyRatePence: rate, unassigned, hasStoreDestination: !!storeId && deliveries.includes(storeId)
+    };
+}
+
+// Local draft only. BODS fields and tax handling are not connected here.
+function buildBodsStorageRentalDraft(sequence) {
+    const rental = getQuoteStorageRental(sequence);
+    if (!rental || rental.containerCount <= 0 || rental.weeklyRatePence === null ||
+        (rental.unassigned && rental.override === null)) return null;
+    return {
+        containerCount: rental.containerCount,
+        weeklyRatePerContainerPence: rental.weeklyRatePence,
+        weeklyTotalBeforeVatPence: rental.containerCount * rental.weeklyRatePence,
+        currency: "GBP",
+        period: "week"
+    };
+}
+
+function renderQuoteStorageRental(sequence) {
+    const panel = document.getElementById("quote-storage-rental");
+    if (!panel) return;
+    const rental = getQuoteStorageRental(sequence);
+    panel.hidden = !rental;
+    if (!rental) return;
+    const {storedVolumeCuft, suggestedContainers, override, containerCount, weeklyRatePence, unassigned, hasStoreDestination} = rental;
+    const count = document.getElementById("quote-storage-containers");
+    const rate = document.getElementById("quote-storage-rate");
+    const plural = n => n === 1 ? "container" : "containers";
+    const number = n => n.toLocaleString("en-GB", {maximumFractionDigits: 2});
+    let suggestion = number(storedVolumeCuft) + " cuft into store ÷ 250 cuft per container → " +
+        number(suggestedContainers) + " suggested " + plural(suggestedContainers) + " (rounded up).";
+    if (!hasStoreDestination && !storedVolumeCuft) suggestion = "Select Store as a destination and assign inventory to it to get a suggestion.";
+    if (unassigned) suggestion += " Unassigned items aren’t counted. Check destinations before quoting.";
+    if (override !== null) suggestion += " Manual count in use.";
+    document.getElementById("quote-storage-suggestion").textContent = suggestion;
+    count.value = containerCount || override !== null ? String(containerCount) : "";
+    rate.value = weeklyRatePence === null ? "" : (weeklyRatePence / 100).toFixed(2);
+    count.removeAttribute("aria-invalid");
+    rate.removeAttribute("aria-invalid");
+    document.getElementById("quote-storage-use-suggestion").hidden = override === null;
+    document.getElementById("quote-storage-feedback").textContent = "";
+    const money = pence => new Intl.NumberFormat("en-GB", {style:"currency", currency:"GBP"}).format(pence / 100);
+    const draft = buildBodsStorageRentalDraft(sequence);
+    document.getElementById("quote-storage-preview").textContent = draft
+        ? number(containerCount) + " " + plural(containerCount) + " at " + money(weeklyRatePence) +
+            " each per week: " + money(draft.weeklyTotalBeforeVatPence) + " per week excl. VAT."
+        : "Set a container count and weekly rate to preview the storage charge.";
+}
+
+function updateQuoteStorageRental(input, field) {
+    const seq = getQuoteSelectedSequence();
+    if (!seq || !getQuoteStorageRental(seq)) return;
+    if (field !== "containerOverride" && field !== "weeklyRatePence") return;
+    const raw = input ? input.value.trim() : "";
+    const feedback = document.getElementById("quote-storage-feedback");
+    const pattern = field === "containerOverride" ? /^\d+$/ : /^\d+(?:\.\d{1,2})?$/;
+    if (input && (!input.validity.valid || (raw && !pattern.test(raw)))) {
+        input.setAttribute("aria-invalid", "true");
+        feedback.textContent = field === "containerOverride" ? "Enter a whole container count." : "Enter a weekly rate with up to two decimal places.";
+        return;
+    }
+    const state = ensureQuoteSequenceState(seq.id);
+    const previous = state.storageRental;
+    const next = {...previous};
+    if (raw) next[field] = field === "containerOverride" ? Number(raw) : Math.round(Number(raw) * 100);
+    else delete next[field];
+    state.storageRental = next;
+    if (!saveToDevice()) {
+        state.storageRental = previous;
+        renderQuoteStorageRental(seq);
+        feedback.textContent = "Could not save storage rental on this device.";
+        return;
+    }
+    renderQuoteStorageRental(seq);
+}
+
 function renderQuoteTab() {
 renderQuoteFringeWarning();
     renderQuoteTabShellOnly();
@@ -15942,6 +16314,7 @@ syncQuotePianoSpecialistAdditionalCost(sequenceId);
 
 renderQuotePricingGrid(sequenceId);
 renderQuoteAdditionalCostsGrid(sequenceId);
+renderQuoteStorageRental(seq);
 renderQuoteAvailabilityPricingPanel(sequenceId);
 
     const addPricingBtn = document.getElementById("quote-addPricingLineBtn");
@@ -16034,6 +16407,13 @@ function refreshQuoteLineTotal(sequenceId, lineId, lineType) {
     const totalEl = document.getElementById(`quote-line-total-${lineType}-${lineId}`);
     if (!line || !totalEl) return;
 
+    if (lineType === "additional") {
+        const totals = getQuoteAddonAmounts(line);
+        const vatEl = document.getElementById(`quote-addon-vat-${lineId}`);
+        totalEl.textContent = totals ? "£" + quoteMoney(totals.grossPence / 100) : "—";
+        if (vatEl) vatEl.textContent = totals ? "£" + quoteMoney(totals.vatPence / 100) : "—";
+        return;
+    }
     totalEl.textContent = quoteMoney(calcQuoteLineTotal(line));
 }
 
@@ -16060,8 +16440,39 @@ function updateQuoteLine(sequenceId, lineId, field, value, lineType, shouldReren
         line.customLabel = value;
     } else if (field === "qty") {
         line.qty = Number(value || 0);
+        line.qtyEntered = value !== "";
+        if (lineType === "core" && quoteUsesLinkedQuantity(line)) {
+            line.manualCoreQuantity = line.qtyEntered;
+            if (!line.manualCoreQuantity) syncQuotePricingFromSchedule(sequenceId);
+        }
+    } else if (lineType === "additional" && (field === "customerTotalPricePence" || field === "customerVatBps")) {
+        if (value === "") {
+            delete line[field];
+        } else {
+            if (!/^\d+(?:\.\d{1,2})?$/.test(value)) return;
+            const [whole, fraction = ""] = value.split(".");
+            const minor = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+            if (!Number.isSafeInteger(minor) || minor < 0 ||
+                minor > (field === "customerVatBps" ? 10000 : 999999999)) return;
+            line[field] = minor;
+        }
+        if (field === "customerTotalPricePence") {
+            delete line.customerUnitPricePence;
+            line.qty = 1;
+        }
     } else if (field === "unitCost") {
     line.unitCost = Number(value || 0);
+    line.unitCostEntered = value !== "";
+
+    // An untouched quantity on a manual line means one item once it has a price.
+    // Never overwrite a quantity the user zeroed or cleared, or a linked quantity.
+    if (lineType === "core" && (line.manualCoreRow || line.label === "Custom") &&
+        line.unitCostEntered && Number.isFinite(line.unitCost) &&
+        line.qtyEntered === undefined && Number(line.qty || 0) === 0) {
+        line.qty = 1;
+        const qtyInput = document.getElementById("quote-core-qty-" + lineId);
+        if (qtyInput) qtyInput.value = "1";
+    }
 
     if (line.unitCost > 0) {
         line.needsCostEntry = false;
@@ -16092,7 +16503,8 @@ function addQuotePricingLine() {
         label: "Custom",
         customLabel: "",
         qty: 0,
-        unitCost: 0
+        unitCost: 0,
+        manualCoreRow: true
     });
 
     quotePricingSaved = false;
@@ -16196,6 +16608,14 @@ function deleteQuoteLine(sequenceId, lineId, lineType) {
     renderQuoteTab();
 }
 
+function finishQuoteCoreQuantityEdit(input, sequenceId, lineId) {
+    const line = getQuoteLineById(sequenceId, lineId, "core");
+    if (line && quoteUsesLinkedQuantity(line) && !line.manualCoreQuantity) {
+        input.value = quotePriceInputValue(line.qty, line.qtyEntered);
+    }
+    normalizeQuoteQuantityInput(input);
+}
+
 function renderQuotePricingGrid(sequenceId) {
     const grid = document.getElementById("quote-pricingGrid");
     if (!grid) return;
@@ -16245,7 +16665,10 @@ const needsCostEntry = !!line.needsCostEntry && Number(line.unitCost || 0) <= 0;
     min="0"
     step="1"
     class="field quote-cost-editable-field"
-    value="${Number(line.qty || 0)}"
+    id="quote-core-qty-${line.id}"
+    placeholder="Enter quantity" inputmode="numeric"
+    onblur="finishQuoteCoreQuantityEdit(this,'${sequenceId}','${line.id}')"
+    value="${quotePriceInputValue(line.qty, line.qtyEntered)}"
     ${isAdminFee ? "disabled" : ""}
     oninput="updateQuoteLine('${sequenceId}','${line.id}','qty',this.value,'core',false)"
 >
@@ -16257,9 +16680,11 @@ const needsCostEntry = !!line.needsCostEntry && Number(line.unitCost || 0) <= 0;
     <input
     type="number"
     min="0"
-    step="1"
+    step="0.01"
     class="field quote-cost-editable-field ${needsCostEntry ? 'quote-cost-needs-entry' : ''}"
-    value="${Number(line.unitCost || 0)}"
+    placeholder="Enter cost"
+    inputmode="decimal"
+    value="${quotePriceInputValue(line.unitCost, line.unitCostEntered)}"
     ${isAdminFee ? "disabled" : ""}
     oninput="updateQuoteLine('${sequenceId}','${line.id}','unitCost',this.value,'core',false)"
 >
@@ -16304,103 +16729,38 @@ const needsCostEntry = !!line.needsCostEntry && Number(line.unitCost || 0) <= 0;
 function renderQuoteAdditionalCostsGrid(sequenceId) {
     const grid = document.getElementById("quote-additionalCostsGrid");
     if (!grid) return;
-
     const lines = getQuoteAdditionalCostLines(sequenceId);
-
     if (!lines.length) {
-        grid.innerHTML = `
-            <div class="border border-slate-200 rounded-xl p-4 text-[10px] font-bold uppercase text-slate-400">
-                No optional services added
-            </div>
-        `;
+        grid.textContent = "No add-ons added.";
         return;
     }
-
-    grid.innerHTML = `
-        <div class="space-y-3">
-            ${lines.map(function(line) {
-                const total = calcQuoteLineTotal(line);
-                const isCustom = line.label === "Custom";
-                const needsCostEntry = !!line.needsCostEntry && Number(line.unitCost || 0) <= 0;
-
-                return `
-                    <div class="pricing-row ${isCustom ? "pricing-row-custom" : ""}">
-                        <div class="quote-line-grid">
-                            <div class="quote-type-wrap">
-                                <label class="mini-label">Service Type</label>
-                                <select class="field" onchange="updateQuoteLine('${sequenceId}','${line.id}','label',this.value,'additional',true)">
-                                    ${QUOTE_ADDITIONAL_SERVICE_CHOICES.map(function(choice) {
-                                        return `<option value="${choice}" ${line.label === choice ? "selected" : ""}>${choice}</option>`;
-                                    }).join("")}
-                                </select>
-                            </div>
-
-                            <div class="quote-custom-label-wrap">
-                                <label class="mini-label">Custom Label</label>
-                                <input
-                                        type="text"
-    class="field quote-cost-editable-field"
-    value="${escapeHtml(line.customLabel || "")}"
-                                    ${isCustom ? "" : "disabled"}
-                                    oninput="updateQuoteLine('${sequenceId}','${line.id}','customLabel',this.value,'additional',false)"
-                                    placeholder=""
-                                >
-                            </div>
-
-                            <div class="quote-qty-wrap">
-                                <label class="mini-label">Qty</label>
-                                <input
-                                    type="number"
-                                    min="0"
-                                    step="1"
-                                   class="field quote-cost-editable-field"
-value="${Number(line.qty || 0)}"
-oninput="updateQuoteLine('${sequenceId}','${line.id}','qty',this.value,'additional',false)"
-                                >
-                            </div>
-
-                            <div class="quote-unit-wrap">
-    <label class="mini-label">Unit Cost</label>
-    <input
-        type="number"
-        min="0"
-        step="1"
-        class="field quote-cost-editable-field ${needsCostEntry ? 'quote-cost-needs-entry' : ''}"
-        value="${Number(line.unitCost || 0)}"
-        oninput="updateQuoteLine('${sequenceId}','${line.id}','unitCost',this.value,'additional',false)"
-    >
-    ${
-        needsCostEntry
-            ? `<div class="quote-cost-required-note">Cost required</div>`
-            : ""
-    }
-</div>
-
-                            <div class="quote-total-wrap">
-                                <label class="mini-label">Total</label>
-                                <div
-                                    id="quote-line-total-additional-${line.id}"
-                                    class="field quote-line-total"
-                                >${quoteMoney(total)}</div>
-                            </div>
-
-                            <div class="quote-del-wrap">
-                               <button
-    type="button"
-    class="quote-delete-x-btn"
-    title="Delete this additional cost row"
-    aria-label="Delete this additional cost row"
-    onclick="deleteQuoteLine('${sequenceId}','${line.id}','additional')"
->
-    ×
-</button>
-                            </div>
-                        </div>
-                    </div>
-                `;
-            }).join("")}
-        </div>
-    `;
+    grid.innerHTML = lines.map(line => {
+        const amounts = getQuoteAddonAmounts(line);
+        const custom = line.label === "Custom";
+        const customerPrice = getQuoteAddonCustomerPricePence(line);
+        const price = customerPrice === null ? "" : (customerPrice / 100).toFixed(2);
+        const rate = Number.isInteger(line.customerVatBps) ? line.customerVatBps / 100 : 20;
+        const update = (field, rerender = false) =>
+            `updateQuoteLine('${sequenceId}','${line.id}','${field}',this.value,'additional',${rerender})`;
+        return `<div class="pricing-row quote-addon-row" data-addon-row="${line.id}">
+          <div class="quote-addon-fields">
+            <label>Service <select class="field" onchange="${update("label", true)}">
+              ${QUOTE_ADDITIONAL_SERVICE_CHOICES.map(choice => `<option value="${escapeHtml(choice)}" ${line.label === choice ? "selected" : ""}>${escapeHtml(choice)}</option>`).join("")}
+            </select></label>
+            ${custom ? `<label>Service description <input class="field quote-cost-editable-field" type="text" value="${escapeHtml(line.customLabel || "")}" oninput="${update("customLabel")}" /></label>` : ""}
+            <label>Customer price (£ excl VAT) <input class="field quote-cost-editable-field" type="number" min="0" max="9999999.99" step="0.01" inputmode="decimal" value="${price}" onchange="if(this.validity.valid){${update("customerTotalPricePence")}}else{this.reportValidity()}" /></label>
+          </div>
+          ${price === "" && Number(line.unitCost) > 0 ? '<p class="quote-sequence-helper">A previous internal cost exists. Enter the customer price separately.</p>' : ""}
+          <div class="quote-addon-totals">
+            <span>VAT <strong id="quote-addon-vat-${line.id}">${amounts ? "£" + quoteMoney(amounts.vatPence / 100) : "—"}</strong></span>
+            <span>Total incl. VAT <strong id="quote-line-total-additional-${line.id}">${amounts ? "£" + quoteMoney(amounts.grossPence / 100) : "—"}</strong></span>
+          </div>
+          <details class="quote-addon-options"><summary>VAT rate (default 20%)</summary>
+            <label>VAT rate (%) <input class="field quote-cost-editable-field" type="number" min="0" max="100" step="0.01" value="${rate}" onchange="if(this.validity.valid){${update("customerVatBps")}}else{this.reportValidity()}" /></label>
+          </details>
+          <button type="button" class="quote-delete-x-btn" aria-label="Remove add-on" onclick="deleteQuoteLine('${sequenceId}','${line.id}','additional')">×</button>
+        </div>`;
+    }).join("");
 }
 
 function createId(){
@@ -16814,6 +17174,28 @@ function removeScheduleLeg(dayId, legId) {
     commitManualScheduleEdit();
 }
 
+function renderScheduleAddLegButton(day) {
+    return `<button
+                    type="button"
+                    class="schedule-btn schedule-add-leg-btn"
+                    onclick="addScheduleLeg('${day.id}')"
+                >
+                    Add Leg
+                </button>`;
+}
+
+function renderScheduleDayDate(day, manualLayout = false) {
+    return `<div${manualLayout ? ' class="schedule-day-date"' : ""}>
+    <label class="mini-label">Date</label>
+    <input
+        type="date"
+        class="field"
+        value="${escapeHtml(day.date || "")}"
+        onchange="updateScheduleDay('${day.id}','date',this.value)"
+    >
+</div>`;
+}
+
 function renderScheduleLegs(day, state, totals) {
     ensureScheduleRowShape(day);
 
@@ -16835,13 +17217,7 @@ function renderScheduleLegs(day, state, totals) {
         <div class="mini-label">Travel Legs</div>
     </div>
 
-                <button
-                    type="button"
-                    class="schedule-btn schedule-add-leg-btn"
-                    onclick="addScheduleLeg('${day.id}')"
-                >
-                    Add Leg
-                </button>
+                ${isScheduleAutoMode() ? renderScheduleAddLegButton(day) : ""}
             </div>
 
             ${
@@ -16854,10 +17230,10 @@ function renderScheduleLegs(day, state, totals) {
                     : ""
             }
 
-                        ${buildScheduleRowCompactTimeSummary(day, state, totals)}
+                        ${isScheduleAutoMode() ? buildScheduleRowCompactTimeSummary(day, state, totals) : ""}
 
             <div class="schedule-legs-list">
-                <div class="text-[10px] font-bold text-slate-400" style="text-transform:none; margin-bottom:4px;">
+                <div class="schedule-route-hint text-[10px] font-bold text-slate-400" style="text-transform:none; margin-bottom:4px;">
     Use Get Route to check Google Maps, then enter the mileage for this travel leg.
 </div>
                 ${
@@ -18079,7 +18455,7 @@ deliveryToDepotMinutes: num("deliveryToDepotMinutes"),
     crate: Number(photonFeed.special?.cratingItems || 0)
 },
 
-        exportWrapVol: num("exportWrapVol")
+        exportWrapVol: Number(photonFeed.special?.exportWrapVol || 0)
     };
 }
 function calcPacking(state){
@@ -18315,8 +18691,34 @@ function optionHtml(options, selected){
     return options.map(opt => `<option value="${opt}" ${String(opt) === String(selected) ? "selected" : ""}>${opt}</option>`).join("");
 }
 
+// Keep the Auto Plan choices and existing stored task names compatible.
+const MANUAL_SCHEDULE_TASK_OPTIONS = [
+    ["Pack", "Pack"],
+    ["Load", "Load"],
+    ["Pack and part Load", "Pack & Part load"],
+    ["Pack, Load & Deliver", "Pack, load and Deliver"],
+    ["Load and Deliver", "Load and deliver"],
+    ["Load and Travel", "Load and Travel"],
+    ["Deliver", "Deliver"],
+    ["Travel & Deliver", "Travel & Deliver"],
+    ["Deliver & Return", "Deliver & Return"],
+    ["Unpack", "Unpack"],
+    ["Hold", "Hold"]
+];
+
 function taskOptionHtml(selectedTask) {
     const currentTask = String(selectedTask || "").trim();
+    if (!isScheduleAutoMode()) {
+        const choices = MANUAL_SCHEDULE_TASK_OPTIONS.slice();
+        // Keep an older or Auto-built task visible on its existing row.
+        if (currentTask && !choices.some(([value]) => value === currentTask)) {
+            choices.unshift([currentTask, currentTask]);
+        }
+        return choices.map(([value, label]) =>
+            `<option value="${escapeHtml(value)}" ${value === currentTask ? "selected" : ""}>${escapeHtml(label)}</option>`
+        ).join("");
+    }
+
     const taskOptions = TASK_OPTIONS.slice();
 
     if (currentTask && !taskOptions.includes(currentTask)) {
@@ -18342,7 +18744,8 @@ function getPlannerTaskMode(day) {
         task === "Continue loading" ||
         task === "Complete loading" ||
         task === "Load" ||
-        task === "Load & Travel"
+        task === "Load & Travel" ||
+        task === "Load and Travel"
     ) {
         return "load";
     }
@@ -18352,6 +18755,8 @@ function getPlannerTaskMode(day) {
         task === "Continue Delivery" ||
         task === "Complete delivery" ||
         task === "Deliver and Crew Return" ||
+        task === "Travel & Deliver" ||
+        task === "Deliver & Return" ||
         task === "Unpack"
     ) {
         return "unload";
@@ -18861,6 +19266,22 @@ function addScheduleDay(buttonEl) {
 
     const selectedOperatingBranch = getOperatingBranchFromManualScheduleRows() || "";
 
+    if (!isScheduleAutoMode()) {
+        manualSchedule.push(createManualScheduleRow({
+            groupId: newGroupId,
+            dayPart: "Full Day",
+            task: "Load and Deliver",
+            operatingBranch: selectedOperatingBranch,
+            legs: [
+                createEmptyScheduleLeg("Depot", collectionId, 30),
+                createEmptyScheduleLeg(collectionId, deliveryId, 30),
+                createEmptyScheduleLeg(deliveryId, "Depot", 30)
+            ]
+        }));
+        commitManualScheduleEdit();
+        return;
+    }
+
     manualSchedule.push(createManualScheduleRow({
         groupId: newGroupId,
         dayPart: "AM",
@@ -19246,9 +19667,11 @@ function buildScheduleRowCompactTimeSummary(day, state, totals) {
         cursor = taskEnd;
     }
 
-    parts.push(
-        "Travel applied: " + getRowLegHours(day).toFixed(2) + " hrs."
-    );
+    if (isScheduleAutoMode()) {
+        parts.push(
+            "Travel applied: " + getRowLegHours(day).toFixed(2) + " hrs."
+        );
+    }
 
     parts.push(
         "Net task time: " + getNetTaskHoursForPlannerRow(day, state).toFixed(2) + " hrs."
@@ -19338,6 +19761,61 @@ function clearOvertimeFromScheduleDay(dayId) {
 
     commitManualScheduleEdit();
 }
+// Convert only a compatible split first day, at the surveyor's request.
+function getManualFirstDayFullRow(groupId) {
+    if (isScheduleAutoMode() || manualSchedule[0]?.groupId !== groupId) return null;
+    const rows = manualSchedule.filter(day => day.groupId === groupId);
+    if (!rows.length || rows.length > 2 || !rows.every(day => day.dayPart === "AM" || day.dayPart === "PM")) return null;
+    rows.sort((a,b) => DAY_PARTS.indexOf(a.dayPart) - DAY_PARTS.indexOf(b.dayPart));
+    const [first, second] = rows;
+    let task = first.task;
+    if (second) {
+        if (first.dayPart === second.dayPart || ["vans","men","operatingBranch","completionWindow"].some(key => first[key] !== second[key])) return null;
+        if (first.date && second.date && first.date !== second.date) return null;
+        if (first.task === "Load" && second.task === "Deliver") task = "Load and Deliver";
+        else if (first.task === "Pack and part Load" && second.task === "Deliver") task = "Pack, Load & Deliver";
+        else if (first.task !== second.task) return null;
+    }
+    return {
+        ...first,
+        task,
+        dayPart: "Full Day",
+        hours: 8,
+        date: first.date || second?.date || "",
+        nightsOut: Boolean(first.nightsOut || second?.nightsOut),
+        overtimeHours: rows.reduce((sum, day) => sum + Number(day.overtimeHours || 0), 0),
+        legs: rows.flatMap(day => day.legs || [])
+    };
+}
+
+async function makeManualFirstDayFull(groupId) {
+    if (!getManualFirstDayFullRow(groupId)) return;
+    const seq = getActiveSequenceRecord();
+    const yes = await appConfirm(
+        "Use one Full Day row for Day 1? Its travel legs and overtime will be kept. This changes the saved schedule for this sequence.",
+        "Use Full Day"
+    );
+    if (seq !== getActiveSequenceRecord()) return;
+    const full = getManualFirstDayFullRow(groupId);
+    if (!yes || !full) {
+        renderSchedulePlanner();
+        return;
+    }
+    manualSchedule = [full, ...manualSchedule.filter(day => day.groupId !== groupId)];
+    commitManualScheduleEdit();
+}
+
+function renderManualDayPart(day, groupIndex) {
+    if (day.dayPart !== "AM" && day.dayPart !== "PM") {
+        return '<select class="field" aria-label="Day Part"><option value="Full Day">Full Day</option></select>';
+    }
+    const saved = `<option value="" selected disabled>${escapeHtml(day.dayPart)} (saved)</option>`;
+    if (groupIndex === 0 && getManualFirstDayFullRow(day.groupId)) {
+        return `<select class="field" aria-label="Day Part" onchange="makeManualFirstDayFull('${day.groupId}')">${saved}<option value="Full Day">Full Day</option></select>`;
+    }
+    return `<select class="field" aria-label="Day Part" disabled title="Saved split day. New Manual days are Full Day only.">${saved}</select>`;
+}
+
 function renderSchedulePlanner(){
     const list = document.getElementById("scheduleList");
     if (!list) return;
@@ -19358,6 +19836,7 @@ function renderSchedulePlanner(){
         unloadingHours: unloading.hours
     };
    
+    const manualLayout = !isScheduleAutoMode();
     const groups = [];
     const seen = new Set();
     manualSchedule.forEach(day => {
@@ -19385,7 +19864,9 @@ function renderSchedulePlanner(){
     ${rows.length > 1 ? `<span class="schedule-row-part-pill">${day.dayPart}</span>` : ""}
 </div>
 
+                    ${manualLayout ? '<div class="schedule-manual-day-bar">' + renderScheduleDayDate(day, true) : ""}
                     <div class="schedule-row-actions">
+                        ${manualLayout ? renderScheduleAddLegButton(day) : ""}
                         <button
     type="button"
     class="schedule-overtime-btn"
@@ -19408,6 +19889,7 @@ function renderSchedulePlanner(){
 
                         ${rowIndex === 0 && manualSchedule.length > 1 ? `<button class="schedule-remove" onclick="removeScheduleDay('${day.id}')">Delete Day</button>` : ""}
                     </div>
+                    ${manualLayout ? "</div>" : ""}
                 </div>
 
                 <div class="schedule-grid">
@@ -19420,9 +19902,11 @@ function renderSchedulePlanner(){
 
                     <div>
                         <label class="mini-label">Day Part</label>
-                        <select class="field" onchange="updateScheduleDay('${day.id}','dayPart',this.value)">
-                            ${optionHtml(DAY_PARTS, day.dayPart)}
-                        </select>
+                        ${manualLayout
+                            ? renderManualDayPart(day, groupIndex)
+                            : `<select class="field" onchange="updateScheduleDay('${day.id}','dayPart',this.value)">
+                                ${optionHtml(DAY_PARTS, day.dayPart)}
+                            </select>`}
                     </div>
 
                     <div>
@@ -19468,15 +19952,7 @@ function renderSchedulePlanner(){
                         </div>
                     </div>
                     
-                    <div>
-    <label class="mini-label">Date</label>
-    <input
-        type="date"
-        class="field"
-        value="${escapeHtml(day.date || "")}"
-        onchange="updateScheduleDay('${day.id}','date',this.value)"
-    >
-</div>
+                        ${manualLayout ? "" : renderScheduleDayDate(day)}
                 </div>
 
                                 ${renderScheduleLegs(day, state, plannerTotals)}
@@ -20650,6 +21126,9 @@ function renderScheduleCalculator(){
 
     renderScheduleSequenceDropdown();
     renderScheduleModeSelector();
+
+    const scheduleSection = document.getElementById("content-schedule");
+    if (scheduleSection) scheduleSection.dataset.activeScheduleMode = getScheduleMode();
 
  const scheduleAutoBuildUpdateCard =
     document.getElementById("schedule-auto-build-update-card");
