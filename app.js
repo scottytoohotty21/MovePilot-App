@@ -10,6 +10,7 @@
 // -----------------------------------------------------------------------------
 // Reference data and constants
 // -----------------------------------------------------------------------------
+let postPrintCleanupPending = false;
 const PROPERTY_TYPES = ["House", "Apartment", "Bungalow", "Office", "Shop"];
 const VEHICLE_TYPES = ["Shuttle van", "Transit van", "Luton / Low Loader", "7.5 tonne", "12 tonne", "15 tonne", "18 tonne", "20ft container", "40ft container"];
 const MOVE_TYPES = ["Dom-local", "Dom-Distance", "Dom-To Store", "Dom-Ex Store", "Euro Part Load", "Euro Direct", "GPG", "LCL", "FCL", "Airfreight"];
@@ -35,46 +36,132 @@ const BRANCH_DEPOTS = {
     Solent: "Unit 8, Voyager Park, Portfield Rd, Portsmouth PO3 5GF",
     York: "Old Office Block Moor Lane Trading Estate, Sherburn in Elmet, Leeds LS25 6ES"
 };
-const sharepointLocations = {
-    "Aylesbury": "https://bishopsmove.sharepoint.com/sites/oxfor",
-    "Crawley": "https://bishopsmove.sharepoint.com/sites/crawl",
-    "Edinburgh": "https://bishopsmove.sharepoint.com/sites/edinb",
-    "Ely": "https://bishopsmove.sharepoint.com/sites/cambr",
-    "Exeter": "https://bishopsmove.sharepoint.com/sites/exete",
-    "Guildford": "https://bishopsmove.sharepoint.com/sites/guild",
-    "London": "https://bishopsmove.sharepoint.com/sites/lond",
-    "Solent": "https://bishopsmove.sharepoint.com/sites/solen",
-    "York": "https://bishopsmove.sharepoint.com/sites/york"
-};
+const BODS_API_BASE_URL =    "https://bods.bishopsmove.com/bodsapiweb/";
 
+async function syncJobsFromBodsApi() {
+    const settings = getAppSettings();
+
+    const estimatorEmail = String(
+        settings.surveyorEmail || ""
+    ).trim();
+
+    if (!estimatorEmail) {
+        await appAlert(
+            "Please enter your surveyor email in Settings before refreshing jobs.",
+            "Surveyor Email Required"
+        );
+
+        return null;
+    }
+
+    const url =
+        BODS_API_BASE_URL +
+        "api/MovePilot/getjobs?estimatorEmail=" +
+        encodeURIComponent(estimatorEmail);
+
+    console.log("Refreshing jobs from BODS:", {
+        estimatorEmail: estimatorEmail,
+        url: url
+    });
+
+    try {
+        const response = await fetch(url, {
+            method: "GET",
+            headers: {
+                "Accept": "application/json"
+            },
+            cache: "no-store"
+        });
+
+        if (!response.ok) {
+            throw new Error(
+                "BODS API returned HTTP " +
+                response.status +
+                " " +
+                response.statusText
+            );
+        }
+
+        const records = await response.json();
+
+        if (!Array.isArray(records)) {
+            throw new Error(
+                "BODS API did not return a job array."
+            );
+        }
+
+        const summary = mergeCRMJobs(records);
+
+        console.log(
+            "BODS job refresh complete:",
+            summary
+        );
+
+        await appAlert(
+            summary.received +
+            " jobs received.\n\n" +
+            summary.created +
+            " new jobs added.\n" +
+            summary.updated +
+            " existing jobs updated." +
+            (
+                summary.skipped
+                    ? "\n" +
+                    summary.skipped +
+                    " jobs skipped."
+                    : ""
+            ),
+            "Jobs Refreshed"
+        );
+
+        return summary;
+    } catch (err) {
+        console.error(
+            "BODS job refresh failed:",
+            err
+        );
+
+        await appAlert(
+            "Jobs could not be refreshed from BODS.\n\n" +
+            (err && err.message
+                ? err.message
+                : String(err)),
+            "Refresh Failed"
+        );
+
+        return null;
+    }
+}
 function getSharePointDestination(job) {
     if (!job) {
         throw new Error("No job is selected.");
     }
 
-    // TEMPORARY while branch is not yet populated on the test customer.
-    let branch = job.branch;
+    const siteUrl =
+        String(job.sharepointSite || "").trim();
 
-    if (String(job.id) === "1796648260122" && !branch) {
-        branch = "Crawley";
-    }
-
-    if (!branch) {
-        throw new Error("The selected customer does not have a branch.");
-    }
-
-    const siteUrl = sharepointLocations[branch];
+    const libraryName =
+        String(job.sharepointLibrary || "").trim();
 
     if (!siteUrl) {
         throw new Error(
-            "No SharePoint location is configured for branch: " + branch
+            "No SharePoint site is configured for this job."
         );
     }
 
-    const libraryName = branch + " BODSweb";
+    if (!libraryName) {
+        throw new Error(
+            "No SharePoint library is configured for this job."
+        );
+    }
 
-    return siteUrl + "/" + encodeURIComponent(libraryName);
+    return (
+        siteUrl.replace(/\/+$/, "") +
+        "/" +
+        encodeURIComponent(libraryName)
+    );
 }
+
 const STORAGE_LOCATIONS = {
     Aylesbury: {
         line1: "AGM Bishop's Move Aylesbury",
@@ -1360,53 +1447,95 @@ function createJobFromCRMRecord(record = {}) {
     const customer = record.customer || {};
     const collection = record.collection || {};
     const delivery = record.delivery || {};
-
     const newProperties = createDefaultProperties();
 
-    // Collection address
-    if (newProperties[0]) {
-        newProperties[0].salutation = customer.salutation || "";
-        newProperties[0].firstName = customer.firstName || "";
-        newProperties[0].surname = customer.surname || "";
-        newProperties[0].homePhone = customer.homePhone || "";
-        newProperties[0].mobilePhone = customer.mobilePhone || "";
-        newProperties[0].email = customer.email || "";
-
-        newProperties[0].line1 = collection.line1 || "";
-        newProperties[0].line3 = collection.line3 || "";
-        newProperties[0].country =
-            collection.country || "United Kingdom";
-
-        newProperties[0].clientName = [
-            customer.firstName || "",
-            customer.surname || ""
-        ].filter(Boolean).join(" ");
-    }
-
-    // Delivery address
-    if (newProperties[1]) {
-        newProperties[1].line1 = delivery.line1 || "";
-        newProperties[1].line3 = delivery.line3 || "";
-        newProperties[1].country =
-            delivery.country || "United Kingdom";
-        newProperties[1].contactName = delivery.contactName || "";
-        newProperties[1].contactPhone = delivery.contactPhone || "";
-    }
-
-    const displayName = [
+    const customerName = [
         customer.firstName || "",
         customer.surname || ""
     ].filter(Boolean).join(" ").trim();
 
-    return createEmptyJob({
-        ref: record.ref || "",
-        name: displayName.toUpperCase(),
+    // Collection address
+    if (newProperties[0]) {
+        Object.assign(newProperties[0], {
+            label: "Collection Address",
+            salutation: customer.salutation || "",
+            firstName: customer.firstName || "",
+            surname: customer.surname || "",
+            clientName: customerName,
+            homePhone: customer.homePhone || "",
+            mobilePhone: customer.mobilePhone || "",
+            email: customer.email || "",
+            line1: collection.line1 || "",
+            line2: collection.line2 || "",
+            line3: collection.line3 || "",
+            county: collection.county || "",
+            postcode: collection.postcode || "",
+            country: collection.country || "United Kingdom",
+            contactPhone:
+                collection.contactPhone ||
+                customer.mobilePhone ||
+                customer.homePhone ||
+                ""
+        });
+    }
 
+    // Delivery address
+    if (newProperties[1]) {
+        Object.assign(newProperties[1], {
+            label: "Delivery Address",
+            salutation: customer.salutation || "",
+            firstName: customer.firstName || "",
+            surname: customer.surname || "",
+            clientName:
+                delivery.contactName ||
+                customerName,
+            homePhone: customer.homePhone || "",
+            mobilePhone: customer.mobilePhone || "",
+            email: customer.email || "",
+            line1: delivery.line1 || "",
+            line2: delivery.line2 || "",
+            line3: delivery.line3 || "",
+            county: delivery.county || "",
+            postcode: delivery.postcode || "",
+            country: delivery.country || "United Kingdom",
+            contactPhone:
+                delivery.contactPhone ||
+                customer.mobilePhone ||
+                customer.homePhone ||
+                ""
+        });
+    }
+
+    const appointmentStartTime =
+        String(record.appointmentStartTime || "").trim();
+
+    const appointmentEndTime =
+        String(record.appointmentEndTime || "").trim();
+
+    return createEmptyJob({
+        id: Date.now(),
+        ref: record.ref || "",
+        crmId: record.crmId || "",
+        accountType: record.accountType || "standard",
+        sharepointSite: record.sharepointSite || "",
+        sharepointLibrary: record.sharepointLibrary || "",
+        appointmentStartTime: appointmentStartTime,
+        appointmentEndTime: appointmentEndTime,
+
+        name: customerName,
+        tel:
+            customer.mobilePhone ||
+            customer.homePhone ||
+            "",
+        email: customer.email || "",
+
+        status: "pending",
+        isNew: true,
+        isManual: false,
         properties: newProperties,
-        addresses: newProperties,
 
         customer: {
-            displayName: displayName.toUpperCase(),
+            displayName: customerName,
             firstName: customer.firstName || "",
             surname: customer.surname || "",
             salutation: customer.salutation || "",
@@ -1415,18 +1544,181 @@ function createJobFromCRMRecord(record = {}) {
             email: customer.email || ""
         },
 
+        survey: {
+            status: "pending",
+            isNew: true,
+            isManual: false,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            notes: ""
+        },
+
         sync: {
             uploaded: false,
             lastUploadedAt: "",
             cloudId: "",
-            crmId: record.crmId || ""
-        },
-
-        accountType: record.accountType || "standard"
+            crmId: record.crmId || "",
+            lastImportedAt: new Date().toISOString()
+        }
     });
 }
+function updateJobFromCRMRecord(existingJob, record = {}) {
+    if (!existingJob) {
+        throw new Error("An existing MovePilot job is required.");
+    }
 
+    const importedJob = createJobFromCRMRecord(record);
 
+    /*
+     * Update fields owned by BODS. Do not replace the complete job because
+     * that would erase locally collected inventory, photos, signatures,
+     * sequences, notes and report settings.
+     */
+    existingJob.ref = importedJob.ref;
+    existingJob.crmId = importedJob.crmId;
+    existingJob.accountType = importedJob.accountType;
+    existingJob.sharepointSite = importedJob.sharepointSite;
+    existingJob.sharepointLibrary = importedJob.sharepointLibrary;
+    existingJob.appointmentStartTime =
+        importedJob.appointmentStartTime;
+    existingJob.appointmentEndTime =
+        importedJob.appointmentEndTime;
+
+    existingJob.name = importedJob.name;
+    existingJob.tel = importedJob.tel;
+    existingJob.email = importedJob.email;
+    existingJob.customer = importedJob.customer;
+
+    if (!Array.isArray(existingJob.properties)) {
+        existingJob.properties = createDefaultProperties();
+    }
+
+    /*
+     * Merge BODS address fields into the two existing property records.
+     * The property objects themselves are retained, preserving IDs,
+     * property photos and any locally collected access information.
+     */
+    [0, 1].forEach(function (index) {
+        const importedProperty =
+            importedJob.properties[index];
+
+        if (!importedProperty) return;
+
+        if (!existingJob.properties[index]) {
+            existingJob.properties[index] =
+                importedProperty;
+            return;
+        }
+
+        const target = existingJob.properties[index];
+
+        [
+            "label",
+            "salutation",
+            "firstName",
+            "surname",
+            "clientName",
+            "homePhone",
+            "mobilePhone",
+            "email",
+            "line1",
+            "line2",
+            "line3",
+            "county",
+            "postcode",
+            "country",
+            "contactPhone"
+        ].forEach(function (field) {
+            target[field] = importedProperty[field];
+        });
+    });
+
+    existingJob.addresses = existingJob.properties;
+
+    existingJob.sync = {
+        ...(existingJob.sync || {}),
+        crmId: record.crmId || "",
+        lastImportedAt: new Date().toISOString()
+    };
+
+    existingJob.survey = {
+        ...(existingJob.survey || {}),
+        updatedAt: new Date().toISOString()
+    };
+
+    return existingJob;
+}
+function getJobCrmId(job) {
+    return String(
+        (job && job.crmId) ||
+        (job && job.sync && job.sync.crmId) ||
+        ""
+    ).trim();
+}
+
+function mergeCRMJobs(records) {
+    const incomingRecords =
+        Array.isArray(records) ? records : [];
+
+    const summary = {
+        received: incomingRecords.length,
+        created: 0,
+        updated: 0,
+        skipped: 0
+    };
+
+    incomingRecords.forEach(function (record) {
+        const crmId =
+            String(record && record.crmId || "").trim();
+
+        if (!crmId) {
+            summary.skipped++;
+            console.warn(
+                "Skipping BODS job without crmId:",
+                record
+            );
+            return;
+        }
+
+        const existingJob = jobs.find(function (job) {
+            return getJobCrmId(job) === crmId;
+        });
+
+        if (existingJob) {
+            updateJobFromCRMRecord(
+                existingJob,
+                record
+            );
+
+            summary.updated++;
+            return;
+        }
+
+        const newJob =
+            createJobFromCRMRecord(record);
+
+        while (
+            jobs.some(function (job) {
+                return String(job.id) ===
+                    String(newJob.id);
+            })
+        ) {
+            newJob.id++;
+        }
+
+        jobs.push(newJob);
+        summary.created++;
+    });
+
+    if (!saveToDevice()) {
+        throw new Error(
+            "The imported BODS jobs could not be saved on this device."
+        );
+    }
+
+    renderDashboard();
+    return summary;
+}
 // -----------------------------------------------------------------------------
 // Runtime state and local storage
 // -----------------------------------------------------------------------------
@@ -4972,6 +5264,53 @@ function dashboardJobHasMissingPrices(job) {
 // -----------------------------------------------------------------------------
 
 // Dashboard list
+
+function formatDashboardAppointment(job) {
+    const startValue = String(
+        job && job.appointmentStartTime || ""
+    ).trim();
+
+    const endValue = String(
+        job && job.appointmentEndTime || ""
+    ).trim();
+
+    if (!startValue) {
+        return "";
+    }
+
+    const start = new Date(startValue);
+    const end = endValue ? new Date(endValue) : null;
+
+    if (Number.isNaN(start.getTime())) {
+        return "";
+    }
+
+    const dateText = start.toLocaleDateString("en-GB", {
+        weekday: "short",
+        day: "numeric",
+        month: "short"
+    });
+
+    const startTime = start.toLocaleTimeString("en-GB", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
+    });
+
+    let timeText = startTime;
+
+    if (end && !Number.isNaN(end.getTime())) {
+        const endTime = end.toLocaleTimeString("en-GB", {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false
+        });
+
+        timeText += " – " + endTime;
+    }
+
+    return dateText + " · " + timeText;
+}
 function renderDashboard() {
     const isDevMode =
         typeof MOVEPILOT_DEV_SKIP_ACTIVATION !== "undefined" &&
@@ -5019,6 +5358,7 @@ function renderDashboard() {
                         ${j.isNew ? '<span class="pill pill-new">New</span>' : ''}
                         <h3 class="text-xl font-black text-slate-800 uppercase leading-none mt-1">${j.name || 'Unnamed Job'}</h3>
                         <p class="dashboard-job-ref">REF: <span>${j.ref || '---'}</span></p>
+                        <p class="dashboard-job-appointment">${formatDashboardAppointment(j)}</p>
                         ${
                             hasMissingPrices
                                 ? `<div class="dashboard-price-warning">Price missing on one or more sequences</div>`
@@ -11967,16 +12307,16 @@ function getPrintableCrewInstructionsHtml(items) {
 }
 let movePilotPrintWindowWatcher = null;
 function runPostPrintCleanup() {
+    if (!postPrintCleanupPending) {
+        return;
+    }
+
+    postPrintCleanupPending = false;
+
     closeAllMovePilotModals();
 
     if (typeof resetSimpleInputModalHard === "function") {
         resetSimpleInputModalHard();
-    }
-
-    try {
-        window.focus();
-    } catch (err) {
-        // Some browsers/tablets ignore this.
     }
 }
 function makeSafePdfFilenamePart(value) {
@@ -13677,18 +14017,22 @@ async function shareAgilityCorporateInventoryPdf() {
     }
 }
 function getBodsCustomerNumber(job) {
-    if (!job) return "";
-
-    // TEMPORARY TEST MAPPING
-    // The built-in test customer has internal ID 101.
-    // In production the imported customer ID will be 633874.
-    if (String(job.id) === "1796648260122") {
-        return "633874";
+    if (!job) {
+        throw new Error("No job is selected.");
     }
 
-    // Production value once the import is fully wired up.
-    return String(job.id || "").trim();
+    const ref = String(job.ref || "").trim();
+
+    if (!ref) {
+        throw new Error(
+            "The selected job does not have a BODS reference."
+        );
+    }
+
+    return ref;
 }
+
+
 async function shareListedInventoryPdf() {
     //     if (
     //     ensureListedReportOptions().reportFormat === "agility"
@@ -14081,6 +14425,7 @@ async function printAgilityCorporateInventoryPdf() {
 
             <script>
                 window.onload = function() {
+                    postPrintCleanupPending = true;
                     setTimeout(function() {
                         window.print();
                     }, 400);
@@ -14583,7 +14928,7 @@ async function printListedInventoryPdf() {
                 </div>
 
                 <div class="pdf-screen-actions-buttons">
-                    <button type="button" class="pdf-screen-btn" onclick="window.print()">Print / Save PDF</button>
+                    <button type="button" class="pdf-screen-btn" onclick="postPrintCleanupPending = true;window.print()">Print / Save PDF</button>
                     <button type="button" class="pdf-screen-btn secondary" onclick="window.close()">Close Preview</button>
                 </div>
             </div>
@@ -18404,6 +18749,7 @@ function closeAppModal(result) {
 
     if (overlay) {
         overlay.classList.remove("show");
+        overlay.style.display = "none";
     }
 
     if (input) {
@@ -18417,6 +18763,7 @@ function closeAppModal(result) {
 
     appModalResolve = null;
 }
+
 let listedInventoryShareBusy = false;
 let listedInventoryShareLastTapAt = 0;
 let listedInventoryDownloadObjectUrl = "";
@@ -18734,6 +19081,14 @@ function showAppModal(options) {
     options = options || {};
 
     const overlay = document.getElementById("app-modal-overlay");
+    overlay.onpointerdown = function (event) {
+        event.stopPropagation();
+    };
+
+    overlay.onclick = function (event) {
+        event.stopPropagation();
+    };
+
     const titleEl = document.getElementById("app-modal-title");
     const messageEl = document.getElementById("app-modal-message");
     const actionsEl = document.getElementById("app-modal-actions");
@@ -18774,13 +19129,23 @@ function showAppModal(options) {
         btn.className = "app-modal-btn " + (button.className || "");
         btn.textContent = button.label || "OK";
 
-        btn.onclick = function() {
-            if (options.showInput && button.value === "input") {
-                closeAppModal(inputEl.value);
-                return;
-            }
+        btn.onclick = function (event) {
+            event.preventDefault();
+            event.stopPropagation();
 
-            closeAppModal(button.value);
+            const result =
+                options.showInput && button.value === "input"
+                    ? inputEl.value
+                    : button.value;
+
+            /*
+             * Delay removal of the overlay until this click has completely
+             * finished, preventing the dashboard card underneath from
+             * receiving the remainder of the pointer/click sequence.
+             */
+            setTimeout(function () {
+                closeAppModal(result);
+            }, 0);
         };
 
         actionsEl.appendChild(btn);
