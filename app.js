@@ -171,7 +171,7 @@ const STORAGE_LOCATION_OPTIONS = [
 ];
 const PACK_OPTIONS = ["Owner Pack", "Fragile (china & Glassware) pack", "Full packing, no unpacking", "Full Export Pack and Wrap", "Unload Only"];
 const SALUTATIONS = ["Mr", "Miss", "Mrs", "Ms", "Other"];
-        
+
 const DEFAULT_ROOMS = [
     "Lounge",
     "Dining Room",
@@ -1349,7 +1349,7 @@ function createEmptyJob(overrides = {}) {
         ...overrides
     };
 }
-   
+
 
 // -----------------------------------------------------------------------------
 // CRM import foundation
@@ -1516,7 +1516,7 @@ function loadJobsFromDevice() {
 }
 
 let jobs = loadJobsFromDevice();
-        
+
 let currentJob = null;
 let activePropId = null;
 let activeSeqId = null;
@@ -1628,7 +1628,7 @@ function commitInventoryContextChange() {
     saveInventoryContext();
     saveToDevice();
 }
-        
+
 
 // -----------------------------------------------------------------------------
 // Persistence helpers
@@ -1730,7 +1730,7 @@ function toggleSaveState(type) {
     saveToDevice();
 }
 
-        
+
 
 // -----------------------------------------------------------------------------
 // Survey editor navigation
@@ -1838,7 +1838,7 @@ lastAddedItemName = null;
 lastAddedRawEntryId = null;
 inventoryItems = [];
 inventoryHistory = [];
-            
+
 ensureCostingStore();
 currentJob.costingQuote.selectedSequenceId = String(activeSeqId || getDefaultSequenceId() || "");
 
@@ -2234,7 +2234,7 @@ if (!confirmed) return;
     saveToDevice();
     renderAddressUI();
 }
-        
+
 
 // -----------------------------------------------------------------------------
 // Address tab
@@ -2254,7 +2254,7 @@ saveBtn.innerHTML = getLockButtonContent(isSaved);
 saveBtn.className = `action-btn lock-btn ${isSaved ? 'btn-change' : 'btn-save'}`;
 saveBtn.setAttribute('aria-label', isSaved ? 'Unlock address' : 'Lock address');
             document.getElementById('prop-selector').innerHTML = currentJob.properties.map(p => `<option value="${p.id}" ${p.id === activePropId ? 'selected' : ''}>${toTitleCase(p.label)}</option>`).join('');
-            
+
            document.getElementById('address-editor-ui').innerHTML = `
     <div class="address-property-row">
     <div class="address-property-field">
@@ -2339,7 +2339,7 @@ ${(prop.salutation === "Other" || (prop.salutation && !SALUTATIONS.includes(prop
     ` : ''}
 
     <div class="prop-grid">
-    
+
     <div class="col-4">
         <label class="mini-label">Address 1</label>
         <input type="text" ${status} oninput="updatePropData('line1', this.value)" class="input-field" value="${prop.line1 || ''}">
@@ -3753,7 +3753,7 @@ function renderInventoryButtons() {
         return;
     }
 
-    
+
     const itemButtonsHtml = filteredItems.map(function(itemName) {
         const safeItemName = itemName.replace(/'/g, "\\'");
 
@@ -4840,7 +4840,7 @@ function openMileageRouteInGoogleMaps() {
 
 // Sequence tab rendering
 function renderSequenceUI() {
-    const seq = currentJob.sequences.find(s => s.id == activeSeqId); 
+    const seq = currentJob.sequences.find(s => s.id == activeSeqId);
             const isSaved = seq.isSaved;
             const status = isSaved ? 'disabled' : '';
             const wrapper = document.getElementById('content-sequence');
@@ -4859,7 +4859,7 @@ document.getElementById('seq-switcher').innerHTML = currentJob.sequences.map((s,
     const label = `Seq #${idx + 1}: ${moveLabel} / ${packLabel}`;
     return `<option value="${s.id}" ${s.id == selectedSeqId ? 'selected' : ''}>${label}</option>`;
 }).join('');
-            
+
             document.getElementById('active-sequence-ui').innerHTML = `
                 <div class="grid grid-cols-2 gap-4">
                     <div>
@@ -5241,19 +5241,19 @@ function deleteSequence() {
 function addProperty() {
     const newId = Date.now();
 
-    currentJob.properties.push({ 
-    id: newId, 
-    label: "Add Address", 
-    line1: "", 
-    line3: "", 
-    country: "United Kingdom", 
+    currentJob.properties.push({
+    id: newId,
+    label: "Add Address",
+    line1: "",
+    line3: "",
+    country: "United Kingdom",
         contactName: "",
         contactPhone: "",
-        isCore: false, 
-        isSaved: false 
+        isCore: false,
+        isSaved: false
     });
 
-    activePropId = newId; 
+    activePropId = newId;
 
     renderAddressUI();
     saveToDevice();
@@ -7873,7 +7873,402 @@ async function handleUploadClick(event, jobId) {
     triggerHaptic("light");
 
     if (typeof uploadToCloud === "function") {
-        uploadToCloud(jobId);
+        await uploadToCloud(jobId);
+    }
+}
+function makeSharePointSafeFilePart(value) {
+    return String(value || "")
+        .trim()
+        .replace(/[\\/:*?"<>|#%]/g, "_")
+        .replace(/\s+/g, "_")
+        .replace(/_+/g, "_")
+        .replace(/^_+|_+$/g, "")
+        .slice(0, 80) || "Photo";
+}
+
+function collectJobPhotoUploads(job) {
+    const uploads = [];
+    const seenPhotoIds = {};
+
+    function addPhoto(photoRef, details) {
+        if (!photoRef || !photoRef.id) return;
+
+        const photoId = String(photoRef.id);
+
+        if (seenPhotoIds[photoId]) {
+            return;
+        }
+
+        seenPhotoIds[photoId] = true;
+
+        uploads.push({
+            photoId: photoId,
+            type: details.type,
+            subject: details.subject,
+            position: details.position
+        });
+    }
+
+    /*
+     * Address access photographs.
+     */
+    if (job && Array.isArray(job.properties)) {
+        job.properties.forEach(function (prop) {
+            ensurePropertyPhotoShape(prop);
+
+            const propertyLabel =
+                String(prop.label || "Address").trim();
+
+            const accessPhotos =
+                prop.photos &&
+                    Array.isArray(prop.photos.access)
+                    ? prop.photos.access
+                    : [];
+
+            accessPhotos.forEach(function (photoRef, index) {
+                addPhoto(photoRef, {
+                    type: "Access",
+                    subject: propertyLabel,
+                    position: index + 1
+                });
+            });
+        });
+    }
+
+    /*
+     * Inventory-item photographs.
+     */
+    const inventoryItems =
+        job &&
+            job.inventory &&
+            Array.isArray(job.inventory.items)
+            ? job.inventory.items
+            : [];
+
+    inventoryItems.forEach(function (entry) {
+        ensureRawEntryPhotoShape(entry);
+
+        const quantity = Number(entry.qty || 0);
+        const itemName =
+            String(entry.itemName || "Inventory Item").trim();
+
+        const subject =
+            (quantity > 0 ? quantity + " x " : "") +
+            itemName;
+
+        const itemPhotos =
+            entry.photos &&
+                Array.isArray(entry.photos.item)
+                ? entry.photos.item
+                : [];
+
+        itemPhotos.forEach(function (photoRef, index) {
+            addPhoto(photoRef, {
+                type: "Inventory",
+                subject: subject,
+                position: index + 1
+            });
+        });
+    });
+
+    return uploads;
+}
+
+function buildInventoryPhotoFileName(
+    customerNumber,
+    photoUpload,
+    sequenceNumber
+) {
+    const customerPart =
+        makeSharePointSafeFilePart(customerNumber);
+
+    const typePart =
+        makeSharePointSafeFilePart(photoUpload.type);
+
+    const subjectPart =
+        makeSharePointSafeFilePart(photoUpload.subject);
+
+    return [
+        customerPart,
+        typePart,
+        String(sequenceNumber).padStart(3, "0"),
+        subjectPart,
+        String(photoUpload.position).padStart(2, "0")
+    ].join("_") + ".jpg";
+}
+
+async function uploadJobPhotosToSharePoint(
+    job,
+    sharePointDestination,
+    bodsCustomerNumber
+) {
+    const photoUploads = collectJobPhotoUploads(job);
+
+    const summary = {
+        found: photoUploads.length,
+        uploaded: 0,
+        missing: 0,
+        failed: 0,
+        failures: []
+    };
+
+    for (
+        let index = 0;
+        index < photoUploads.length;
+        index++
+    ) {
+        const photoUpload = photoUploads[index];
+
+        try {
+            const photoRecord =
+                await getPhotoBlobFromIndexedDb(
+                    photoUpload.photoId
+                );
+
+            if (!photoRecord || !photoRecord.blob) {
+                summary.missing++;
+
+                summary.failures.push({
+                    photoId: photoUpload.photoId,
+                    reason: "Photo blob was not found on this device."
+                });
+
+                console.warn(
+                    "Inventory photo is referenced but missing:",
+                    photoUpload
+                );
+
+                continue;
+            }
+
+            const fileName =
+                buildInventoryPhotoFileName(
+                    bodsCustomerNumber,
+                    photoUpload,
+                    index + 1
+                );
+
+            console.log(
+                "Uploading inventory photo to SharePoint:",
+                {
+                    photoId: photoUpload.photoId,
+                    fileName: fileName,
+                    type: photoUpload.type,
+                    subject: photoUpload.subject,
+                    blobSize: photoRecord.blob.size
+                }
+            );
+
+            await uploadMovePilotPdf(
+                sharePointDestination,
+                fileName,
+                photoRecord.blob,
+                bodsCustomerNumber
+            );
+
+            summary.uploaded++;
+        } catch (err) {
+            summary.failed++;
+
+            summary.failures.push({
+                photoId: photoUpload.photoId,
+                reason:
+                    err && err.message
+                        ? err.message
+                        : String(err)
+            });
+
+            console.error(
+                "Inventory photo upload failed:",
+                photoUpload,
+                err
+            );
+        }
+    }
+
+    return summary;
+}
+async function uploadToCloud(jobId) {
+    const job = jobs.find(function (candidate) {
+        return String(candidate.id) === String(jobId);
+    });
+
+    if (!job) {
+        await appAlert(
+            "This survey file could not be found.",
+            "Upload Unavailable"
+        );
+        return;
+    }
+
+    if (typeof html2pdf === "undefined") {
+        await appAlert(
+            "PDF generator is not loaded.",
+            "Upload Unavailable"
+        );
+        return;
+    }
+
+    const previousJob = currentJob;
+    const previousSequenceFilter = listedSequenceFilter;
+    const previousDeliveryFilter = listedDeliveryFilter;
+    const previousTextFilter = listedTextFilter;
+
+    let wrapper = null;
+
+    try {
+        /*
+         * PDF builders and SharePoint destination helpers use currentJob.
+         * Temporarily select the exact dashboard job whose Upload button
+         * was pressed.
+         */
+        currentJob = job;
+
+        /*
+         * Dashboard uploads should include the complete inventory,
+         * regardless of filters previously selected in the editor.
+         */
+        listedSequenceFilter = "__all__";
+        listedDeliveryFilter = "__all__";
+        listedTextFilter = "";
+
+        const allItems = getListedInventoryItems();
+        const filteredItems = filterListedInventoryItems(allItems);
+
+        if (!filteredItems.length) {
+            await appAlert(
+                "This survey does not contain any inventory to upload.",
+                "Upload Unavailable"
+            );
+            return;
+        }
+
+        const options = ensureListedReportOptions();
+        const reportFormat =
+            options.reportFormat === "agility"
+                ? "agility"
+                : "standard";
+
+        let pdfContext;
+        let pdfBlob;
+
+        if (reportFormat === "agility") {
+            const result =
+                await createAgilityCorporatePdfFile(filteredItems);
+
+            pdfContext = result.pdfContext;
+            pdfBlob = result.pdfBlob;
+        } else {
+            pdfContext =
+                buildListedInventoryPdfContext(filteredItems);
+
+            wrapper =
+                createListedInventoryPdfWrapper(pdfContext);
+
+            document.body.appendChild(wrapper);
+
+            const pdfElement =
+                wrapper.querySelector(".pdf-download-doc");
+
+            if (!pdfElement) {
+                throw new Error(
+                    "The standard inventory PDF element could not be created."
+                );
+            }
+
+            pdfBlob = await html2pdf()
+                .set(
+                    getListedInventoryPdfOptions(
+                        pdfContext.fileName
+                    )
+                )
+                .from(pdfElement)
+                .outputPdf("blob");
+        }
+
+        const bodsCustomerNumber =
+            getBodsCustomerNumber(job);
+
+        const sharePointDestination =
+            getSharePointDestination(job);
+
+        console.log("Uploading inventory to SharePoint:", {
+            jobId: job.id,
+            reportFormat: reportFormat,
+            customer: bodsCustomerNumber,
+            destination: sharePointDestination,
+            fileName: pdfContext.fileName,
+            docType: "Inventory"
+        });
+
+        const pdfResult = await uploadMovePilotPdf(
+            sharePointDestination,
+            pdfContext.fileName,
+            pdfBlob,
+            bodsCustomerNumber
+        );
+
+        console.log(
+            "Dashboard inventory PDF upload complete:",
+            pdfResult
+        );
+
+        const photoSummary =
+            await uploadJobPhotosToSharePoint(
+                job,
+                sharePointDestination,
+                bodsCustomerNumber
+            );
+
+        console.log(
+            "Dashboard inventory photo upload complete:",
+            photoSummary
+        );
+
+        if (
+            photoSummary.failed > 0 ||
+            photoSummary.missing > 0
+        ) {
+            await appAlert(
+                "The inventory PDF was uploaded successfully.\n\n" +
+                photoSummary.uploaded +
+                " of " +
+                photoSummary.found +
+                " photos were uploaded.\n\n" +
+                photoSummary.missing +
+                " photos were missing from this device and " +
+                photoSummary.failed +
+                " uploads failed.",
+                "Upload Partially Completed"
+            );
+        }
+
+        return {
+            pdf: pdfResult,
+            photos: photoSummary
+        };
+    } catch (err) {
+        console.error(
+            "Dashboard inventory upload failed:",
+            err
+        );
+
+        await appAlert(
+            "The inventory could not be uploaded: " +
+            (err && err.message ? err.message : err),
+            "Upload Failed"
+        );
+
+        return null;
+    } finally {
+        if (wrapper) {
+            wrapper.remove();
+        }
+
+        currentJob = previousJob;
+        listedSequenceFilter = previousSequenceFilter;
+        listedDeliveryFilter = previousDeliveryFilter;
+        listedTextFilter = previousTextFilter;
     }
 }
 function updateUndoButtonState() {
@@ -8997,7 +9392,7 @@ function updateListedReportFormatUI() {
                     </div>
                 </div>
 
-                
+
                 <!-- TOTAL VOLUME -->
 
                 <div class="col-span-12">
@@ -12262,7 +12657,7 @@ function getAgilityCorporatePdfCss() {
 }
    .agility-signature-box .pdf-surveyor-signature .pdf-small-note {
     display: none;
-} 
+}
 
 .agility-signature-image {
     max-width: 75mm;
@@ -12596,7 +12991,7 @@ function createAgilityCorporatePdfWrapper(pdfContext) {
 
             <div class="agility-page">
 
-                
+
                 <div class="agility-meta-grid">
 
     <div class="agility-meta-line">
@@ -12917,7 +13312,7 @@ we will confirm with you shortly subject to availability.
                     take you over your allowances and increase charges.
                 </div>
 
-                
+
             </div>
 
             <!-- =========================================
@@ -12930,7 +13325,7 @@ we will confirm with you shortly subject to availability.
                     pdfContext.filteredItems
                 )}
 
-                
+
             </div>
 
         </div>
@@ -13033,7 +13428,7 @@ function getAgilityInventoryTablesHtml(filteredItems) {
         : [];
 
     const standardItems = activeItems;
-    
+
 
     const renderTableRows = function(items) {
         if (!items.length) {
@@ -13295,11 +13690,11 @@ function getBodsCustomerNumber(job) {
     return String(job.id || "").trim();
 }
 async function shareListedInventoryPdf() {
-        if (
-        ensureListedReportOptions().reportFormat === "agility"
-    ) {
-        return shareAgilityCorporateInventoryPdf();
-    }
+    //     if (
+    //     ensureListedReportOptions().reportFormat === "agility"
+    // ) {
+    //     return shareAgilityCorporateInventoryPdf();
+    // }
     clearListedInventoryPreparedShare();
 
     if (!currentJob) {
@@ -13338,7 +13733,7 @@ async function shareListedInventoryPdf() {
             return;
         }
 
-        await appAlert("Creating PDF now. This may take a few seconds on older tablets.", "PDF Share");
+        await appAlert("Creating PDF now. This may take a few seconds on older tablets after you hit OK.", "PDF Share");
 
         const pdfBlob = await html2pdf()
             .set(getListedInventoryPdfOptions(pdfContext.fileName))
@@ -13350,38 +13745,7 @@ async function shareListedInventoryPdf() {
             pdfContext.fileName,
             { type: "application/pdf" }
         );
-        // ----------------------------------------------------------
-        // Save Inventory PDF to customer's SharePoint BODSweb library
-        // ----------------------------------------------------------
 
-        const bodsCustomerNumber =
-            getBodsCustomerNumber(currentJob);
-
-        const sharePointDestination =
-            getSharePointDestination(currentJob);
-
-        console.log(
-            "Preparing SharePoint inventory upload:",
-            {
-                customer: bodsCustomerNumber,
-                destination: sharePointDestination,
-                fileName: pdfContext.fileName,
-                docType: "Inventory"
-            }
-        );
-
-        const sharePointResult =
-            await uploadMovePilotPdf(
-                sharePointDestination,
-                pdfContext.fileName,
-                pdfBlob,
-                bodsCustomerNumber
-            );
-
-        console.log(
-            "SharePoint inventory upload complete:",
-            sharePointResult
-        );
         listedInventoryPreparedSharePayload = {
             files: [pdfFile],
             title: pdfContext.fileName,
@@ -13478,7 +13842,7 @@ async function saveAgilityCorporateInventoryPdfToDevice() {
 
     try {
         await appAlert(
-            "Creating Agility PDF now. This may take a few seconds on older tablets.",
+            "Creating Agility PDF now. This may take a few seconds on older tablets after you hit OK.",
             "Agility PDF"
         );
 
@@ -15900,7 +16264,7 @@ async function handleQuoteCreateQuote() {
     const state = ensureQuoteSequenceState(sequenceId);
     const totals = getQuoteCommercialTotals(sequenceId);
     const scope = buildQuoteScopeSnapshot(sequenceId);
-    
+
     const coreLines = getQuotePricingLines(sequenceId)
         .map(function(line) {
             const label = getQuoteLineLabel(line) || line.label || "Line";
@@ -16790,7 +17154,7 @@ const needsCostEntry = !!line.needsCostEntry && Number(line.unitCost || 0) <= 0;
     ${isAdminFee ? "disabled" : ""}
     oninput="updateQuoteLine('${sequenceId}','${line.id}','qty',this.value,'core',false)"
 >
-                            
+
                             </div>
 
                             <div class="quote-unit-wrap">
@@ -16914,7 +17278,7 @@ function ensureSequenceScheduleShape(seq) {
     if (seq.schedule.unloadRate === undefined) seq.schedule.unloadRate = defaults.unloadRate;
     if (seq.schedule.loadingVariant === undefined) seq.schedule.loadingVariant = defaults.loadingVariant;
     if (seq.schedule.scheduleMode === undefined) seq.schedule.scheduleMode = defaults.scheduleMode;
-    if (seq.schedule.scheduleMode === undefined) seq.schedule.scheduleMode = defaults.scheduleMode;   
+    if (seq.schedule.scheduleMode === undefined) seq.schedule.scheduleMode = defaults.scheduleMode;
     if (seq.schedule.operatingBranch === undefined) seq.schedule.operatingBranch = defaults.operatingBranch;
     if (seq.schedule.exportWrapVol === undefined) seq.schedule.exportWrapVol = defaults.exportWrapVol;
 
@@ -17756,7 +18120,7 @@ function saveScheduleInputsToActiveSequence() {
     schedule.special.uprightPianos = getNum("svc_upright", 0);
     schedule.special.grandPianos = getNum("svc_grand", 0);
     schedule.special.grandfatherClocks = getNum("svc_clock", 0);
-  
+
     saveToDevice();
 }
 
@@ -19954,7 +20318,7 @@ function renderSchedulePlanner(){
         loadingHours: loading.hours,
         unloadingHours: unloading.hours
     };
-   
+
     const manualLayout = !isScheduleAutoMode();
     const groups = [];
     const seen = new Set();
@@ -20070,13 +20434,13 @@ function renderSchedulePlanner(){
                             </label>
                         </div>
                     </div>
-                    
+
                         ${manualLayout ? "" : renderScheduleDayDate(day)}
                 </div>
 
                                 ${renderScheduleLegs(day, state, plannerTotals)}
 
-            
+
             </div>
                 `;
         }).join("");
@@ -20999,7 +21363,7 @@ if (
         state.special.appliance ||
         state.special.crate;
 
-   
+
     const renderList = function(items, emptyText) {
         if (!items.length) {
             return '<div class="special-rhs-empty">' + emptyText + '</div>';

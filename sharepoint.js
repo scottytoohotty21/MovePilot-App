@@ -79,11 +79,11 @@ async function testMicrosoftLogin() {
             response.account
         );
 
-        alert(
-            "Microsoft login successful.\n\n" +
-            "Account: " +
-            (response.account.username || "")
-        );
+        // alert(
+        //     "Microsoft login successful.\n\n" +
+        //     "Account: " +
+        //     (response.account.username || "")
+        // );
 
         return response.account;
 
@@ -198,14 +198,14 @@ async function testGraphAccess() {
             site
         );
 
-        alert(
-            "Microsoft Graph access successful.\n\n" +
-            "Site: " +
-            (site.displayName || "(no name)") +
-            "\n\n" +
-            "URL: " +
-            (site.webUrl || "")
-        );
+        // alert(
+        //     "Microsoft Graph access successful.\n\n" +
+        //     "Site: " +
+        //     (site.displayName || "(no name)") +
+        //     "\n\n" +
+        //     "URL: " +
+        //     (site.webUrl || "")
+        // );
 
         return site;
     }
@@ -449,17 +449,17 @@ async function testSharePointDestination(destinationUrl) {
             );
         }
 
-        alert(
-            "SharePoint destination resolved successfully.\n\n" +
-            "Site: " +
-            site.displayName +
-            "\n\n" +
-            "Library: " +
-            matchingDrive.name +
-            "\n\n" +
-            "Folder: " +
-            (folderPath || "(library root)")
-        );
+        // alert(
+        //     "SharePoint destination resolved successfully.\n\n" +
+        //     "Site: " +
+        //     site.displayName +
+        //     "\n\n" +
+        //     "Library: " +
+        //     matchingDrive.name +
+        //     "\n\n" +
+        //     "Folder: " +
+        //     (folderPath || "(library root)")
+        // );
 
         return {
             site: site,
@@ -608,16 +608,16 @@ async function testSharePointColumns(destinationUrl) {
 
         console.table(usefulColumns);
 
-        alert(
-            "SharePoint columns retrieved successfully.\n\n" +
-            "Library: " +
-            libraryList.displayName +
-            "\n\n" +
-            "Columns found: " +
-            usefulColumns.length +
-            "\n\n" +
-            "See the browser console for the column names."
-        );
+        // alert(
+        //     "SharePoint columns retrieved successfully.\n\n" +
+        //     "Library: " +
+        //     libraryList.displayName +
+        //     "\n\n" +
+        //     "Columns found: " +
+        //     usefulColumns.length +
+        //     "\n\n" +
+        //     "See the browser console for the column names."
+        // );
 
         return {
             list: libraryList,
