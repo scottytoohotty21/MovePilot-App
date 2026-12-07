@@ -5311,12 +5311,21 @@ function formatDashboardAppointment(job) {
 
     return dateText + " · " + timeText;
 }
+function orderedDashboardJobs(jobs) {
+    return jobs.map((job, index) => {
+        const value = String(job.appointmentStartTime || "").trim();
+        const time = value ? Date.parse(value) : NaN;
+        return {job, index, time: Number.isFinite(time) ? time : Infinity};
+    }).sort((a, b) => a.time === b.time ? a.index - b.index : a.time - b.time)
+      .map(({job}) => job);
+}
+
 function renderDashboard() {
     const isDevMode =
         typeof MOVEPILOT_DEV_SKIP_ACTIVATION !== "undefined" &&
         MOVEPILOT_DEV_SKIP_ACTIVATION;
 
-    document.getElementById('job-list').innerHTML = jobs.map(j => {
+    document.getElementById('job-list').innerHTML = orderedDashboardJobs(jobs).map(j => {
         const safeSequences = Array.isArray(j.sequences) ? j.sequences : [];
 
         let seqBreakdown = safeSequences.length > 0
