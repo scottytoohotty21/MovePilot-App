@@ -35,6 +35,46 @@ const BRANCH_DEPOTS = {
     Solent: "Unit 8, Voyager Park, Portfield Rd, Portsmouth PO3 5GF",
     York: "Old Office Block Moor Lane Trading Estate, Sherburn in Elmet, Leeds LS25 6ES"
 };
+const sharepointLocations = {
+    "Aylesbury": "https://bishopsmove.sharepoint.com/sites/oxfor",
+    "Crawley": "https://bishopsmove.sharepoint.com/sites/crawl",
+    "Edinburgh": "https://bishopsmove.sharepoint.com/sites/edinb",
+    "Ely": "https://bishopsmove.sharepoint.com/sites/cambr",
+    "Exeter": "https://bishopsmove.sharepoint.com/sites/exete",
+    "Guildford": "https://bishopsmove.sharepoint.com/sites/guild",
+    "London": "https://bishopsmove.sharepoint.com/sites/lond",
+    "Solent": "https://bishopsmove.sharepoint.com/sites/solen",
+    "York": "https://bishopsmove.sharepoint.com/sites/york"
+};
+
+function getSharePointDestination(job) {
+    if (!job) {
+        throw new Error("No job is selected.");
+    }
+
+    // TEMPORARY while branch is not yet populated on the test customer.
+    let branch = job.branch;
+
+    if (String(job.id) === "101" && !branch) {
+        branch = "Crawley";
+    }
+
+    if (!branch) {
+        throw new Error("The selected customer does not have a branch.");
+    }
+
+    const siteUrl = sharepointLocations[branch];
+
+    if (!siteUrl) {
+        throw new Error(
+            "No SharePoint location is configured for branch: " + branch
+        );
+    }
+
+    const libraryName = branch + " BODSweb";
+
+    return siteUrl + "/" + encodeURIComponent(libraryName);
+}
 const STORAGE_LOCATIONS = {
     Aylesbury: {
         line1: "AGM Bishop's Move Aylesbury",
@@ -13241,6 +13281,19 @@ async function shareAgilityCorporateInventoryPdf() {
         );
     }
 }
+function getBodsCustomerNumber(job) {
+    if (!job) return "";
+
+    // TEMPORARY TEST MAPPING
+    // The built-in test customer has internal ID 101.
+    // In production the imported customer ID will be 633874.
+    if (String(job.id) === "101") {
+        return "633874";
+    }
+
+    // Production value once the import is fully wired up.
+    return String(job.id || "").trim();
+}
 async function shareListedInventoryPdf() {
         if (
         ensureListedReportOptions().reportFormat === "agility"
@@ -13297,7 +13350,38 @@ async function shareListedInventoryPdf() {
             pdfContext.fileName,
             { type: "application/pdf" }
         );
+        // ----------------------------------------------------------
+        // Save Inventory PDF to customer's SharePoint BODSweb library
+        // ----------------------------------------------------------
 
+        const bodsCustomerNumber =
+            getBodsCustomerNumber(currentJob);
+
+        const sharePointDestination =
+            getSharePointDestination(currentJob);
+
+        console.log(
+            "Preparing SharePoint inventory upload:",
+            {
+                customer: bodsCustomerNumber,
+                destination: sharePointDestination,
+                fileName: fileName,
+                docType: "Inventory"
+            }
+        );
+
+        const sharePointResult =
+            await uploadMovePilotPdf(
+                sharePointDestination,
+                fileName,
+                pdfBlob,
+                bodsCustomerNumber
+            );
+
+        console.log(
+            "SharePoint inventory upload complete:",
+            sharePointResult
+        );
         listedInventoryPreparedSharePayload = {
             files: [pdfFile],
             title: pdfContext.fileName,
