@@ -283,6 +283,7 @@ function getDefaultAppSettings() {
         activationCode: "",
         activationStatus: "dev",
         surveyorName: "",
+        surveyorEmail: "",
         surveyorSignatureDataUrl: "",
         showCbm: false,
         showVolumetricWeight: false,
@@ -314,8 +315,10 @@ function saveAppSettings(settings) {
                 ...(settings || {})
             })
         );
+        return true;
     } catch (err) {
         console.warn("Could not save app settings", err);
+        return false;
     }
 }
 
@@ -6913,6 +6916,9 @@ const kgInput = document.getElementById("app-setting-kg-per-cbm");
     if (activationInput) activationInput.value = settings.activationCode || "";
     if (activationStatus) activationStatus.innerText = getAppActivationStatusLabel(settings);
     if (surveyorInput) surveyorInput.value = settings.surveyorName || "";
+    const surveyorEmailInput = document.getElementById("app-setting-surveyor-email");
+    if (surveyorEmailInput) surveyorEmailInput.value = settings.surveyorEmail || "";
+    showSurveyorEmailError("");
     if (showCbmInput) showCbmInput.checked = !!settings.showCbm;
     if (showWeightInput) showWeightInput.checked = !!settings.showVolumetricWeight;
     if (kgInput) kgInput.value = Number(settings.volumetricKgPerCbm || DEFAULT_VOLUMETRIC_KG_PER_CBM);
@@ -6940,7 +6946,31 @@ function handleAppSettingNumber(key, value) {
         updateAppSetting(key, cleanValue);
     }
 }
+function showSurveyorEmailError(message) {
+    const input = document.getElementById("app-setting-surveyor-email");
+    const error = document.getElementById("app-setting-surveyor-email-error");
+    if (error) {
+        error.textContent = message;
+        error.hidden = !message;
+    }
+    if (input) {
+        if (message) input.setAttribute("aria-invalid", "true");
+        else input.removeAttribute("aria-invalid");
+    }
+}
+
 async function saveAppSettingsFromModal() {
+    const surveyorEmailInput = document.getElementById("app-setting-surveyor-email");
+    if (surveyorEmailInput) {
+        surveyorEmailInput.value = surveyorEmailInput.value.trim();
+        const email = surveyorEmailInput.value;
+        if (email && (!surveyorEmailInput.validity.valid || !email.split("@")[1]?.includes("."))) {
+            showSurveyorEmailError("Enter a valid work email, for example surveyor@example.com, or leave it blank.");
+            surveyorEmailInput.focus();
+            return;
+        }
+        showSurveyorEmailError("");
+    }
     const activationInput = document.getElementById("app-setting-activation-code");
     const surveyorInput = document.getElementById("app-setting-surveyor-name");
     const showCbmInput = document.getElementById("app-setting-show-cbm");
@@ -6951,13 +6981,17 @@ async function saveAppSettingsFromModal() {
 
     settings.activationCode = activationInput ? String(activationInput.value || "") : settings.activationCode;
     settings.surveyorName = surveyorInput ? String(surveyorInput.value || "") : settings.surveyorName;
+    if (surveyorEmailInput) settings.surveyorEmail = surveyorEmailInput.value.toLowerCase();
     settings.showCbm = showCbmInput ? !!showCbmInput.checked : !!settings.showCbm;
     settings.showVolumetricWeight = showWeightInput ? !!showWeightInput.checked : !!settings.showVolumetricWeight;
 
     const kgValue = kgInput ? Number(kgInput.value || 0) : Number(settings.volumetricKgPerCbm || DEFAULT_VOLUMETRIC_KG_PER_CBM);
     settings.volumetricKgPerCbm = kgValue > 0 ? kgValue : DEFAULT_VOLUMETRIC_KG_PER_CBM;
 
-    saveAppSettings(settings);
+    if (!saveAppSettings(settings)) {
+        await appAlert("Settings could not be saved on this device. Please try again.", "Settings Not Saved");
+        return;
+    }
 
     closeAppSettingsModal();
 

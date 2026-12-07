@@ -1744,6 +1744,16 @@ body {
     box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
 }
 
+.app-settings-email-error:not([hidden]) {
+    color: #b91c1c;
+    font-size: 0.85rem;
+    font-weight: 700;
+    margin: 6px 0 12px;
+}
+.app-settings-input[aria-invalid="true"] {
+    border-color: #b91c1c;
+}
+
 .app-settings-help {
     margin-top: 7px;
     font-size: 10px;
