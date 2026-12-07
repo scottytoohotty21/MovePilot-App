@@ -1268,6 +1268,25 @@ Enter as: Surname, First Name
         This can later be shown on listed inventory and PDF outputs.
     </div>
 
+    <label class="app-settings-label" for="app-setting-surveyor-email">Surveyor work email</label>
+    <input
+        id="app-setting-surveyor-email"
+        type="email"
+        class="app-settings-input"
+        placeholder="surveyor@example.com"
+        maxlength="254"
+        inputmode="email"
+        autocomplete="off"
+        autocapitalize="none"
+        spellcheck="false"
+        aria-describedby="app-setting-surveyor-email-help app-setting-surveyor-email-error"
+        oninput="showSurveyorEmailError('')"
+    >
+    <div id="app-setting-surveyor-email-help" class="app-settings-help">
+        Optional in this test. Saved on this device only; it does not sign you in or fetch surveys.
+    </div>
+    <p id="app-setting-surveyor-email-error" class="app-settings-email-error" role="alert" hidden></p>
+
     <div class="app-settings-signature-block">
         <div class="app-settings-label">Surveyor Signature</div>
 
