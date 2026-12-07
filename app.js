@@ -8069,15 +8069,26 @@ function pulseDashboardButton(buttonEl) {
     buttonEl.classList.add("pulse-dashboard");
 }
 
-function handleDashboardImportClick(event) {
-    const btn = event && event.currentTarget ? event.currentTarget : null;
+async function handleDashboardImportClick(event) {
+    const btn =
+        event && event.currentTarget
+            ? event.currentTarget
+            : null;
+
     pulseDashboardButton(btn);
     triggerHaptic("light");
 
-    const picker = document.getElementById("crm-import-file");
-    if (!picker) return;
-    picker.value = "";
-    picker.click();
+    if (btn) {
+        btn.disabled = true;
+    }
+
+    try {
+        await syncJobsFromBodsApi();
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+        }
+    }
 }
 
 // The prototype accepts a single local MovePilot CRM record, not a live BODS connection.
