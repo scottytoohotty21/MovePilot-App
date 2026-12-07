@@ -2536,6 +2536,8 @@ function renderAddressUI() {
 const isSaved = prop.isSaved;
 const status = isSaved ? 'disabled' : '';
 const isCollectionAddress = prop.id === currentJob.properties[0].id;
+const isPrimaryDeliveryAddress = prop.id === currentJob.properties[1]?.id;
+const customerEmail = currentJob.properties[0].email ?? currentJob.customer?.email ?? "";
 const isStoreAddress =
     String(prop.label || "").toLowerCase().includes("store");
             const wrapper = document.getElementById('content-address');
@@ -2623,8 +2625,8 @@ ${(prop.salutation === "Other" || (prop.salutation && !SALUTATIONS.includes(prop
     <input type="text" ${status} oninput="updatePropData('mobilePhone', this.value)" class="input-field" value="${prop.mobilePhone || ''}">
 </div>
 <div class="col-span-4">
-    <label class="mini-label">Email</label>
-    <input type="email" ${status} oninput="updatePropData('email', this.value)" class="input-field" value="${prop.email || ''}">
+    <label class="mini-label" for="collection-customer-email">Customer email</label>
+    <input id="collection-customer-email" type="email" ${status} oninput="updatePropData('email', this.value)" class="input-field" value="${escapeHtml(customerEmail)}">
 </div>
         </div>
     </div>
@@ -2676,8 +2678,15 @@ ${(prop.salutation === "Other" || (prop.salutation && !SALUTATIONS.includes(prop
                 ${renderAddressAccessPhotosPanel(prop, isSaved)}
                 ${!isCollectionAddress ? `
     <div class="col-6">
+        ${isPrimaryDeliveryAddress ? `
+        <label class="mini-label" for="delivery-customer-email">Customer email</label>
+        <input id="delivery-customer-email" type="email" class="input-field"
+            value="${escapeHtml(customerEmail)}" readonly aria-describedby="delivery-customer-email-help">
+        <small id="delivery-customer-email-help">Edit on Collection Address.</small>
+        ` : `
         <label class="mini-label">Contact Name</label>
         <input type="text" ${status} oninput="updatePropData('contactName', this.value)" class="input-field" value="${prop.contactName || ''}">
+        `}
     </div>
     <div class="col-6">
         <label class="mini-label">Contact Phone No.</label>
@@ -5311,12 +5320,21 @@ function formatDashboardAppointment(job) {
 
     return dateText + " · " + timeText;
 }
+function orderedDashboardJobs(jobs) {
+    return jobs.map((job, index) => {
+        const value = String(job.appointmentStartTime || "").trim();
+        const time = value ? Date.parse(value) : NaN;
+        return {job, index, time: Number.isFinite(time) ? time : Infinity};
+    }).sort((a, b) => a.time === b.time ? a.index - b.index : a.time - b.time)
+      .map(({job}) => job);
+}
+
 function renderDashboard() {
     const isDevMode =
         typeof MOVEPILOT_DEV_SKIP_ACTIVATION !== "undefined" &&
         MOVEPILOT_DEV_SKIP_ACTIVATION;
 
-    document.getElementById('job-list').innerHTML = jobs.map(j => {
+    document.getElementById('job-list').innerHTML = orderedDashboardJobs(jobs).map(j => {
         const safeSequences = Array.isArray(j.sequences) ? j.sequences : [];
 
         let seqBreakdown = safeSequences.length > 0
