@@ -55,7 +55,7 @@ function getSharePointDestination(job) {
     // TEMPORARY while branch is not yet populated on the test customer.
     let branch = job.branch;
 
-    if (String(job.id) === "101" && !branch) {
+    if (String(job.id) === "1796648260122" && !branch) {
         branch = "Crawley";
     }
 
@@ -13287,7 +13287,7 @@ function getBodsCustomerNumber(job) {
     // TEMPORARY TEST MAPPING
     // The built-in test customer has internal ID 101.
     // In production the imported customer ID will be 633874.
-    if (String(job.id) === "101") {
+    if (String(job.id) === "1796648260122") {
         return "633874";
     }
 
@@ -13365,7 +13365,7 @@ async function shareListedInventoryPdf() {
             {
                 customer: bodsCustomerNumber,
                 destination: sharePointDestination,
-                fileName: fileName,
+                fileName: pdfContext.fileName,
                 docType: "Inventory"
             }
         );
@@ -13373,7 +13373,7 @@ async function shareListedInventoryPdf() {
         const sharePointResult =
             await uploadMovePilotPdf(
                 sharePointDestination,
-                fileName,
+                pdfContext.fileName,
                 pdfBlob,
                 bodsCustomerNumber
             );
@@ -18422,6 +18422,7 @@ function showAppModal(options) {
         actionsEl.appendChild(btn);
     });
 
+    overlay.style.display = "flex";
     overlay.classList.add("show");
 
     if (options.showInput) {
