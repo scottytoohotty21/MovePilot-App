@@ -1443,6 +1443,21 @@ function createEmptyJob(overrides = {}) {
 // Converts a standard incoming CRM customer record into a MovePilot job.
 // This does not connect to a CRM yet.
 // -----------------------------------------------------------------------------
+// Older BODS imports saved Line 2 separately from the address form's road field.
+function restoreImportedAddressLine2(property) {
+    if (!property || typeof property.line2 !== "string") return;
+    if (property.road === undefined || property.road === null) {
+        property.road = property.line2;
+    } else if (property.road !== property.line2) {
+        // Keep locally corrected values, including an intentionally cleared field.
+        property.bodsLine2Edited = true;
+    }
+}
+
+function readImportedAddressLine2(value) {
+    return typeof value === "string" ? value.trim() : "";
+}
+
 function createJobFromCRMRecord(record = {}) {
     const customer = record.customer || {};
     const collection = record.collection || {};
@@ -1466,7 +1481,8 @@ function createJobFromCRMRecord(record = {}) {
             mobilePhone: customer.mobilePhone || "",
             email: customer.email || "",
             line1: collection.line1 || "",
-            line2: collection.line2 || "",
+            line2: readImportedAddressLine2(collection.line2),
+            road: readImportedAddressLine2(collection.line2),
             line3: collection.line3 || "",
             county: collection.county || "",
             postcode: collection.postcode || "",
@@ -1493,7 +1509,8 @@ function createJobFromCRMRecord(record = {}) {
             mobilePhone: customer.mobilePhone || "",
             email: customer.email || "",
             line1: delivery.line1 || "",
-            line2: delivery.line2 || "",
+            line2: readImportedAddressLine2(delivery.line2),
+            road: readImportedAddressLine2(delivery.line2),
             line3: delivery.line3 || "",
             county: delivery.county || "",
             postcode: delivery.postcode || "",
@@ -1611,6 +1628,16 @@ function updateJobFromCRMRecord(existingJob, record = {}) {
         }
 
         const target = existingJob.properties[index];
+        restoreImportedAddressLine2(target);
+        if (importedProperty.line2) {
+            if (!target.bodsLine2Edited &&
+                (typeof target.line2 === "string" || !target.road)) {
+                target.road = importedProperty.line2;
+            } else {
+                target.bodsLine2Edited = true;
+            }
+            target.line2 = importedProperty.line2;
+        }
 
         [
             "label",
@@ -1622,7 +1649,6 @@ function updateJobFromCRMRecord(existingJob, record = {}) {
             "mobilePhone",
             "email",
             "line1",
-            "line2",
             "line3",
             "county",
             "postcode",
@@ -2641,7 +2667,7 @@ ${(prop.salutation === "Other" || (prop.salutation && !SALUTATIONS.includes(prop
 
     <div class="col-4">
         <label class="mini-label">Address 2</label>
-        <input type="text" ${status} oninput="updatePropData('road', this.value)" class="input-field" value="${prop.road || ''}">
+        <input type="text" ${status} oninput="updatePropData('road', this.value)" class="input-field" value="${escapeHtml(prop.road)}">
     </div>
 
     <div class="col-4">
@@ -5666,6 +5692,9 @@ function updatePropLabel(v) {
 
 function updatePropData(f, v) {
     const prop = currentJob.properties.find(p => p.id === activePropId);
+    if (f === "road" && (currentJob.crmId || currentJob.sync?.crmId)) {
+        prop.bodsLine2Edited = true;
+    }
     prop[f] = v;
 
     const isCollectionAddress = activePropId === currentJob.properties[0].id;
@@ -8134,8 +8163,8 @@ function readCRMJobRecord(raw) {
 
     const record = copyFields(parsed, ["crmId", "ref", "accountType"]);
     record.customer = copyFields(parsed.customer, ["salutation", "firstName", "surname", "homePhone", "mobilePhone", "email"]);
-    record.collection = copyFields(parsed.collection, ["line1", "line3", "country"]);
-    record.delivery = copyFields(parsed.delivery, ["line1", "line3", "country", "contactName", "contactPhone"]);
+    record.collection = copyFields(parsed.collection, ["line1", "line2", "line3", "country"]);
+    record.delivery = copyFields(parsed.delivery, ["line1", "line2", "line3", "country", "contactName", "contactPhone"]);
 
     if (!record.crmId || !(record.customer.firstName || record.customer.surname)) {
         throw new Error("The CRM record needs a CRM ID and a customer name.");
@@ -22124,6 +22153,7 @@ function normalizeJobsShape() {
             ? job.properties
             : (Array.isArray(job && job.addresses) ? job.addresses : createDefaultProperties());
 
+        safeJob.properties.forEach(restoreImportedAddressLine2);
         safeJob.addresses = safeJob.properties;
 
         safeJob.inventory = {
