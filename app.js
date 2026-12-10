@@ -14,6 +14,24 @@ let postPrintCleanupPending = false;
 const PROPERTY_TYPES = ["House", "Apartment", "Bungalow", "Office", "Shop"];
 const VEHICLE_TYPES = ["Shuttle van", "Transit van", "Luton / Low Loader", "7.5 tonne", "12 tonne", "15 tonne", "18 tonne", "20ft container", "40ft container"];
 const MOVE_TYPES = ["Dom-local", "Dom-Distance", "Dom-To Store", "Dom-Ex Store", "Euro Part Load", "Euro Direct", "GPG", "LCL", "FCL", "Airfreight"];
+// Keep the legacy moveType field: existing schedule, storage and costing use it.
+// The distinct BODS Move Type stores the supplied lookup ID per sequence.
+const BODS_MOVE_TYPE_OPTIONS = Object.freeze({
+    "688E8C48-949B-44AB-BAD1-11AF190947F4": "Crate Hire Only",
+    "4EC3929C-0747-4126-965A-3FE30BFC8326": "Overseas Quote",
+    "E79CFB13-63DE-448F-8FD9-5010ACA15D4F": "Logistics",
+    "3AEA859E-1CEB-424B-8360-5EFCDFABADAA": "Out of Store",
+    "268FE4A8-3A14-4B1C-A6D7-6ADCD719076F": "Part Load",
+    "3B40B732-E4FF-41B3-B867-A104B15843DD": "Import",
+    "06B72610-A248-4425-907A-A301E2252AA0": "Internal",
+    "0518348C-AF26-459D-982E-A33EA4F8642F": "Move Management",
+    "18AF48F9-F4E7-44B8-B88B-CCF3080CFF8B": "Into Store",
+    "5795AB9C-A30C-4774-9BE1-DAA219E27D83": "European Quote",
+    "A97C3EEB-1C58-4377-B685-E41D5E8E7797": "3rd Country",
+    "3D1F547B-AFA1-4C23-A1A1-EF5A28EBE0D0": "Building Clearance",
+    "87AD2DC4-10F8-431B-8E2F-F24BFDEF7E69": "Direct Move",
+    "509C74D1-E92C-40B3-84A7-F773B92718A9": "Export"
+});
 const OPERATING_BRANCHES = [
     "Aylesbury",
     "Crawley",
@@ -5188,19 +5206,26 @@ document.getElementById('seq-switcher').innerHTML = currentJob.sequences.map((s,
 }).join('');
 
             document.getElementById('active-sequence-ui').innerHTML = `
-                <div class="grid grid-cols-2 gap-4">
+                <div class="sequence-type-fields">
                     <div>
-                        <label class="mini-label">Move Type</label>
-                        <select ${status} onchange="updateSeqField('moveType', this.value)" class="input-field border-2">
-                            <option value="">-- Move Type --</option>
-                            ${MOVE_TYPES.map(m => `<option value="${m}" ${seq.moveType===m?'selected':''}>${m}</option>`).join('')}
+                        <label class="mini-label" for="sequence-pack-type">Pack Type</label>
+                        <select id="sequence-pack-type" ${status} onchange="updateSeqField('packOption', this.value)" class="input-field border-2">
+                            <option value="">-- Pack Type --</option>
+                            ${PACK_OPTIONS.map(p => `<option value="${escapeHtml(p)}" ${seq.packOption===p?'selected':''}>${escapeHtml(p)}</option>`).join('')}
                         </select>
                     </div>
                     <div>
-                        <label class="mini-label">Packing</label>
-                        <select ${status} onchange="updateSeqField('packOption', this.value)" class="input-field border-2">
-                            <option value="">-- Packing --</option>
-                            ${PACK_OPTIONS.map(p => `<option value="${p}" ${seq.packOption===p?'selected':''}>${p}</option>`).join('')}
+                        <label class="mini-label" for="sequence-bods-move-type">Move Type</label>
+                        <select id="sequence-bods-move-type" ${status} onchange="updateSeqField('bodsMoveTypeId', this.value)" class="input-field border-2">
+                            <option value="">-- Move Type --</option>
+                            ${Object.entries(BODS_MOVE_TYPE_OPTIONS).map(([id, label]) => `<option value="${escapeHtml(id)}" ${seq.bodsMoveTypeId===id?'selected':''}>${escapeHtml(label)}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="mini-label" for="sequence-quote-type">Quote Type</label>
+                        <select id="sequence-quote-type" ${status} onchange="updateSeqField('moveType', this.value)" class="input-field border-2">
+                            <option value="">-- Quote Type --</option>
+                            ${MOVE_TYPES.map(m => `<option value="${escapeHtml(m)}" ${seq.moveType===m?'selected':''}>${escapeHtml(m)}</option>`).join('')}
                         </select>
                     </div>
                 </div>
@@ -5655,6 +5680,9 @@ function updateSeqField(f, v) {
     const seq = currentJob.sequences.find(s => s.id == activeSeqId);
     if (!seq) return;
 
+    if (f === "bodsMoveTypeId" &&
+        (seq.isSaved || (v !== "" && !Object.prototype.hasOwnProperty.call(BODS_MOVE_TYPE_OPTIONS, v)))) return;
+
     seq[f] = v;
 
     if (f === "moveType" && v === "Dom-Ex Store") {
@@ -5663,7 +5691,7 @@ function updateSeqField(f, v) {
 
     if (f === "moveType" || f === "packOption") {
         markScheduleAutoBuildUpdateNeeded(
-            "Move type or packing option has changed since this schedule was calculated.",
+            "Quote type or packing option has changed since this schedule was calculated.",
             false
         );
     }
