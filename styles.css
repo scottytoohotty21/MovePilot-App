@@ -5979,3 +5979,8 @@ body {
     .sequence-toolbar { grid-template-columns:repeat(4,minmax(0,1fr)); }
     .sequence-toolbar-picker { grid-column:1 / -1; }
 }
+
+.sequence-type-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:16px; }
+.sequence-type-fields > div { min-width:0; }
+.sequence-type-fields select { width:100%; min-height:44px; }
+@media (max-width:600px) { .sequence-type-fields { grid-template-columns:1fr; gap:8px; } }
