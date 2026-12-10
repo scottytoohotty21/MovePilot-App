@@ -2156,8 +2156,8 @@ function renderInventorySequenceDropdown() {
     const selectedSeqId = activeSeqId || getDefaultSequenceId();
 
     dropdown.innerHTML = currentJob.sequences.map((s, idx) => {
-        const moveLabel = s.moveType || 'New Sequence';
-        const packLabel = s.packOption || 'No Packing Set';
+        const moveLabel = BODS_QUOTE_TYPE_OPTIONS[s.moveType] || 'New Sequence';
+        const packLabel = BODS_PACK_TYPE_OPTIONS[s.packOption] || 'No Packing Set';
         const label = `Seq #${idx + 1}: ${moveLabel} / ${packLabel}`;
 
         return `<option value="${s.id}" ${s.id == selectedSeqId ? 'selected' : ''}>${label}</option>`;
@@ -4075,7 +4075,7 @@ function buildMileageRouteText(routeData) {
 
     lines.push("Branch: " + (routeData.branch || "-"));
     lines.push("Depot: " + (routeData.depotAddress || "MISSING DEPOT ADDRESS"));
-    lines.push("Move Type: " + (routeData.moveType || "-"));
+    lines.push("Move Type: " + (BODS_QUOTE_TYPE_OPTIONS[routeData.moveType] || "-"));
     lines.push("");
     lines.push("Primary Route:");
 
@@ -4255,7 +4255,7 @@ function renderMileageRoutePreview(routeData) {
             <div class="listed-stat-label">Primary Route Preview</div>
             <div class="listed-stat-sub">Branch: ${escapeHtml(routeData.branch || "-")}</div>
             <div class="listed-stat-sub">Depot: ${escapeHtml(routeData.depotAddress || "Missing depot address")}</div>
-            <div class="listed-stat-sub">Move Type: ${escapeHtml(routeData.moveType || "-")}</div>
+            <div class="listed-stat-sub">Move Type: ${escapeHtml(BODS_QUOTE_TYPE_OPTIONS[routeData.moveType] || "-")}</div>
         </div>
 
         ${warningHtml}
@@ -4601,8 +4601,8 @@ saveBtn.setAttribute('aria-label', isSaved ? 'Unlock sequence' : 'Lock sequence'
             const selectedSeqId = activeSeqId || getDefaultSequenceId();
 
 document.getElementById('seq-switcher').innerHTML = currentJob.sequences.map((s, idx) => {
-    const moveLabel = s.moveType || 'New Sequence';
-    const packLabel = s.packOption || 'No Packing Set';
+    const moveLabel = BODS_QUOTE_TYPE_OPTIONS[s.moveType] || 'New Sequence';
+    const packLabel = BODS_PACK_TYPE_OPTIONS[s.packOption] || 'No Packing Set';
     const label = `Seq #${idx + 1}: ${moveLabel} / ${packLabel}`;
     return `<option value="${s.id}" ${s.id == selectedSeqId ? 'selected' : ''}>${label}</option>`;
 }).join('');
@@ -4613,14 +4613,14 @@ document.getElementById('seq-switcher').innerHTML = currentJob.sequences.map((s,
                         <label class="mini-label">Move Type</label>
                         <select ${status} onchange="updateSeqField('moveType', this.value)" class="input-field border-2">
                             <option value="">-- Move Type --</option>
-                            ${MOVE_TYPES.map(m => `<option value="${m}" ${seq.moveType===m?'selected':''}>${m}</option>`).join('')}
+                            ${MOVE_TYPES.map(m => `<option value="${m}" ${seq.moveType===m?'selected':''}>${BODS_QUOTE_TYPE_OPTIONS[m] || m}</option>`).join('')}
                         </select>
                     </div>
                     <div>
                         <label class="mini-label">Packing</label>
                         <select ${status} onchange="updateSeqField('packOption', this.value)" class="input-field border-2">
                             <option value="">-- Packing --</option>
-                            ${PACK_OPTIONS.map(p => `<option value="${p}" ${seq.packOption===p?'selected':''}>${p}</option>`).join('')}
+                            ${PACK_OPTIONS.map(p => `<option value="${p}" ${seq.packOption===p?'selected':''}>${BODS_PACK_TYPE_OPTIONS[p] || p}</option>`).join('')}
                         </select>
                     </div>
                 </div>
@@ -4742,8 +4742,8 @@ function renderDashboard() {
                     return `
                         <div class="seq-row dashboard-seq-row">
                             <div class="dashboard-seq-main">
-                                <span class="dashboard-seq-title">Seq ${index + 1}: ${s.moveType || 'New Seq'}</span>
-                                <span class="dashboard-seq-sub">${s.packOption || 'No Packing Set'}</span>
+                                <span class="dashboard-seq-title">Seq ${index + 1}: ${BODS_QUOTE_TYPE_OPTIONS[s.moveType] || 'New Seq'}</span>
+                                <span class="dashboard-seq-sub">${BODS_PACK_TYPE_OPTIONS[s.packOption] || 'No Packing Set'}</span>
                             </div>
 
                             <span class="dashboard-seq-volume dashboard-volume-display">${formatVolumeDisplayFromCuft(seqVolume)}</span>

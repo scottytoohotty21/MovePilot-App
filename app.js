@@ -12,8 +12,84 @@
 // -----------------------------------------------------------------------------
 let postPrintCleanupPending = false;
 const PROPERTY_TYPES = ["House", "Apartment", "Bungalow", "Office", "Shop"];
-const VEHICLE_TYPES = ["Shuttle van", "Transit van", "Luton / Low Loader", "7.5 tonne", "12 tonne", "15 tonne", "18 tonne", "20ft container", "40ft container"];
-const MOVE_TYPES = ["Dom-local", "Dom-Distance", "Dom-To Store", "Dom-Ex Store", "Euro Part Load", "Euro Direct", "GPG", "LCL", "FCL", "Airfreight"];
+const VEHICLE_TYPES = ["Check Required",
+    "Shuttle Van",
+    "3 door",
+    "4 door",
+    "5 door",
+    "6 door",
+    "20ft Ctr",
+    "40ft Ctr",
+    "40ft HC Ctr",
+    "LoLoader",
+];
+//equal to task_options 
+const BODS_METHOD_TYPES = Object.freeze({
+    "1": "Move",
+    "2": "Box Collection",
+    "3": "Prepack only",
+    "4": "Prepack, Part load",
+    "5": "Load",
+    "6": "Load, Deliver",
+    "7": "Deliver",
+    "8": "Unpack",
+    "9": "Pack, Load, Deliver",
+    "10": "Travel",
+    "11": "Hold",
+    "12": "Box Delivery",
+    "13": "Deliver, Unpack",
+    "14": "Receive",
+    "15": "Internal",
+    "16": "Porterage",
+    "17": "IT Decom",
+    "18": "IT Recom",
+    "19": "Crates",
+    "20": "Load, Travel",
+    "21": "Travel, Deliver",
+    "22": "Export Pack",
+    "23": "Pack",
+    "25": "Recycling",
+    "26": "Unload, Travel",
+    "27": "Handout",
+    "28": "Site Meeting",
+})
+
+const BODS_COST_TYPES = Object.freeze({
+    "8408D1FF-8717-4DD3-A5B0-00FDC4F1471A": "Storage Protect",
+    "6388B82D-9AA9-46E0-AEBA-0B570E1B860E": "Staff",
+    "6CB830EC-F48E-4F3D-B166-0EBE26D17A56": "Whse handling",
+    "0C0A2433-D3EA-4393-AE74-105D5DA13872": "Import  VAT",
+    "C131C8BE-83BB-40CE-A381-12BEF025E4CC": "Cancellation",
+    "3C5F767C-24CB-4602-AEAF-13E8A866BEAF": "Crane",
+    "A356AC76-5A63-43DA-84B6-1872B08AC474": "Mileage",
+    "2CB74EA3-B569-4E6D-95DF-1885FE911527": "DA",
+    "79D0B0B5-02B9-419D-8DEB-28A04C6E8D07": "Freight",
+    "1D6C32A7-E64E-3A51-B173-2930BDC30AF7": "Nights Out",
+    "AD6C32A7-E64E-4E54-B173-2930BDC30DB6": "Materials",
+    "B909105F-76E6-41A8-BC41-395E51F856B1": "Transit Protect",
+    "F394B3C3-CC01-4276-86D8-3AD19A4FE505": "Commission",
+    "10354884-9D78-4499-A490-479DC838881E": "Profit",
+    "531E1F28-F499-4A95-9F4C-4D5A9A270422": "Congestion  ",
+    "D62C5F40-5092-4A83-825F-5453A9ED2F8C": "Optional",
+    "C714EDCD-222E-446E-B672-55B257ACCB96": "Subcontractor",
+    "AF6F5762-5B96-4417-953E-5E74F6C6FF1C": "Project Protect",
+    "3C99F41F-FD0A-49F1-A5A1-6083F87F84AE": "Air Freight",
+    "C205B4B0-6078-41F1-A723-67FF2FBB376F": "Disposal",
+    "989C51E1-E95C-430B-BA34-6C35160C8A39": "Origin",
+    "47912228-15C5-442D-9B06-A0B10794C4C3": "Port Charges",
+    "5A5382A2-436E-4E73-B059-A2E47F9B83B6": "Other",
+    "C91C7490-D0A9-4752-B3B2-ACD253A668A5": "Origin THC",
+    "5206E277-9100-4ADA-A300-B00A39A18D1F": "Customs",
+    "DEE621CC-E429-4667-A618-B52A24A1BB3E": "Admin Fee",
+    "D1435201-42D9-4218-81EB-B86061A01DF6": "Vehicles",
+    "E85C66AC-0042-4248-8E87-BC6D865FC84B": "Destination THC",
+    "6C2599D1-8DAE-4DE7-B5A1-BE8FF242EF10": "Crates / Cases",
+    "D243B57F-51C8-4D72-BFED-C667912E583A": "Additional Work",
+    "E145579D-C1B4-45FE-BD30-CBE3FE7BCB1A": "Duties & Taxes",
+    "EA441508-46E1-4AD8-B3FB-E6B414D62EF5": "Sea Freight",
+    "37C8BE7E-5D13-4472-AF56-E9720DB2673C": "Storage"
+});
+const MOVE_TYPES = ["Move under 50m", "Move over 50m", "Dom-To Store", "Dom-Ex Store", "Euro Part Load", "Euro Direct", "GPG", "LCL", "FCL", "Airfreight"];
 // Keep the legacy moveType field: existing schedule, storage and costing use it.
 // The distinct BODS Move Type stores the supplied lookup ID per sequence.
 const BODS_MOVE_TYPE_OPTIONS = Object.freeze({
@@ -31,6 +107,31 @@ const BODS_MOVE_TYPE_OPTIONS = Object.freeze({
     "3D1F547B-AFA1-4C23-A1A1-EF5A28EBE0D0": "Building Clearance",
     "87AD2DC4-10F8-431B-8E2F-F24BFDEF7E69": "Direct Move",
     "509C74D1-E92C-40B3-84A7-F773B92718A9": "Export"
+});
+const BODS_PACK_TYPE_OPTIONS = Object.freeze({
+    "A8AF70B1-E127-48BE-81BF-0279E551BFB3": "Export Packing",
+    "4CBB3293-63DC-4030-936D-046C547C621D": "No Packing",
+    "466364ED-0C54-40F6-B835-36473294DC6B": "Pedestal Contents",
+    "1F9D20C3-830C-4EE3-98CC-3811C466F520": "IT Pack and Unpack",
+    "028511CB-1C18-4CC2-A8EF-450DDDB8600F": "China and Glass Only",
+    "FE65E3B7-1373-4A58-8E7F-74ED522492AF": "Full Packing, No Unpacking",
+    "FE5BF67B-478B-45C4-8596-8B4B3D770E54": "Locker Contents",
+    "AC8557DD-B401-48E7-B80F-B1208F2133D2": "Archive Packing and Unpacking",
+    "DED85065-CC56-47A4-BC81-BDF1DF280E31": "Cased Items",
+    "929497F9-9F36-4E33-A3F3-E90101DFFC1E": "Unpacking Only",
+    "03AD7E61-F138-44BD-8AD4-F706F1259434": "Full Packing",
+});
+const BODS_QUOTE_TYPE_OPTIONS = Object.freeze({
+    "26F54E56-5C96-4369-91C4-1C92CDCD75D7": "Deepsea",
+    "642D30A2-0D3E-4BAD-A106-41FA750FD0B2": "Move under 50m",
+    "A2FF8FD2-5793-46D2-B059-64A7B99FE9E9": "Commercial",
+    "DBA8A729-0C8C-4522-AE72-8369AD873789": "European",
+    "69C8505A-3175-49A4-9765-8543703B4707": "Self Store",
+    "E2C801AB-8359-4CFC-9A9B-8E19E2D5868D": "Handyman",
+    "D9A1D565-E405-4F80-87A6-9758A0FA75CF": "Art",
+    "E5FC52BA-7316-4F81-8CEE-9F6621FE1E47": "Move over 50m",
+    "B7345C1E-EC45-493E-9345-DACFA2EBE0A9": "Distance Store",
+    "2E3BB60A-3395-493A-ADD6-F2EC0E8281FB": "Local Store",
 });
 const OPERATING_BRANCHES = [
     "Aylesbury",
@@ -1499,9 +1600,10 @@ function createJobFromCRMRecord(record = {}) {
             mobilePhone: customer.mobilePhone || "",
             email: customer.email || "",
             line1: collection.line1 || "",
-            line2: readImportedAddressLine2(collection.line2),
-            road: readImportedAddressLine2(collection.line2),
+            line2: collection.line2 || "",
             line3: collection.line3 || "",
+            line4: collection.line4 || "",
+            town: collection.town || "",
             county: collection.county || "",
             postcode: collection.postcode || "",
             country: collection.country || "United Kingdom",
@@ -1527,9 +1629,10 @@ function createJobFromCRMRecord(record = {}) {
             mobilePhone: customer.mobilePhone || "",
             email: customer.email || "",
             line1: delivery.line1 || "",
-            line2: readImportedAddressLine2(delivery.line2),
-            road: readImportedAddressLine2(delivery.line2),
+            line2: delivery.line2 || "",
             line3: delivery.line3 || "",
+            line4: delivery.line4 || "",
+            town: delivery.town || "",
             county: delivery.county || "",
             postcode: delivery.postcode || "",
             country: delivery.country || "United Kingdom",
@@ -2692,10 +2795,14 @@ ${(prop.salutation === "Other" || (prop.salutation && !SALUTATIONS.includes(prop
         <label class="mini-label">Address 3</label>
         <input type="text" ${status} oninput="updatePropData('line3', this.value)" class="input-field" value="${prop.line3 || ''}">
     </div>
+    <div class="col-4">
+        <label class="mini-label">Address 4</label>
+        <input type="text" ${status} oninput="updatePropData('line4', this.value)" class="input-field" value="${prop.line4 || ''}">
+    </div>
 
     <div class="col-3">
         <label class="mini-label">Town</label>
-        <input type="text" ${status} oninput="updatePropData('city', this.value)" class="input-field" value="${prop.city || ''}">
+        <input type="text" ${status} oninput="updatePropData('town', this.value)" class="input-field" value="${prop.town || ''}">
     </div>
 
     <div class="col-3">
@@ -2754,8 +2861,8 @@ function renderInventorySequenceDropdown() {
     const selectedSeqId = activeSeqId || getDefaultSequenceId();
 
     dropdown.innerHTML = currentJob.sequences.map((s, idx) => {
-        const moveLabel = s.moveType || 'New Sequence';
-        const packLabel = s.packOption || 'No Packing Set';
+        const moveLabel = BODS_QUOTE_TYPE_OPTIONS[s.moveType] || 'New Sequence';
+        const packLabel = BODS_PACK_TYPE_OPTIONS[s.packOption] || 'No Packing Set';
         const label = `Seq #${idx + 1}: ${moveLabel} / ${packLabel}`;
 
         return `<option value="${s.id}" ${s.id == selectedSeqId ? 'selected' : ''}>${label}</option>`;
@@ -5199,8 +5306,8 @@ saveBtn.setAttribute('aria-label', isSaved ? 'Unlock sequence' : 'Lock sequence'
             const selectedSeqId = activeSeqId || getDefaultSequenceId();
 
 document.getElementById('seq-switcher').innerHTML = currentJob.sequences.map((s, idx) => {
-    const moveLabel = s.moveType || 'New Sequence';
-    const packLabel = s.packOption || 'No Packing Set';
+    const moveLabel = BODS_QUOTE_TYPE_OPTIONS[s.moveType] || 'New Sequence';
+    const packLabel = BODS_PACK_TYPE_OPTIONS[s.packOption] || 'No Packing Set';
     const label = `Seq #${idx + 1}: ${moveLabel} / ${packLabel}`;
     return `<option value="${s.id}" ${s.id == selectedSeqId ? 'selected' : ''}>${label}</option>`;
 }).join('');
@@ -5211,7 +5318,7 @@ document.getElementById('seq-switcher').innerHTML = currentJob.sequences.map((s,
                         <label class="mini-label" for="sequence-pack-type">Pack Type</label>
                         <select id="sequence-pack-type" ${status} onchange="updateSeqField('packOption', this.value)" class="input-field border-2">
                             <option value="">-- Pack Type --</option>
-                            ${PACK_OPTIONS.map(p => `<option value="${escapeHtml(p)}" ${seq.packOption===p?'selected':''}>${escapeHtml(p)}</option>`).join('')}
+                              ${Object.entries(BODS_PACK_TYPE_OPTIONS).map(([id, label]) => `<option value="${escapeHtml(id)}" ${seq.packOption === id ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('')}
                         </select>
                     </div>
                     <div>
@@ -5225,7 +5332,7 @@ document.getElementById('seq-switcher').innerHTML = currentJob.sequences.map((s,
                         <label class="mini-label" for="sequence-quote-type">Quote Type</label>
                         <select id="sequence-quote-type" ${status} onchange="updateSeqField('moveType', this.value)" class="input-field border-2">
                             <option value="">-- Quote Type --</option>
-                            ${MOVE_TYPES.map(m => `<option value="${escapeHtml(m)}" ${seq.moveType===m?'selected':''}>${escapeHtml(m)}</option>`).join('')}
+                            ${Object.entries(BODS_QUOTE_TYPE_OPTIONS).map(([id, label]) => `<option value="${escapeHtml(id)}" ${seq.moveType===id?'selected':''}>${escapeHtml(label)}</option>`).join('')}
                         </select>
                     </div>
                 </div>
@@ -5403,8 +5510,8 @@ function renderDashboard() {
                     return `
                         <div class="seq-row dashboard-seq-row">
                             <div class="dashboard-seq-main">
-                                <span class="dashboard-seq-title">Seq ${index + 1}: ${s.moveType || 'New Seq'}</span>
-                                <span class="dashboard-seq-sub">${s.packOption || 'No Packing Set'}</span>
+                                <span class="dashboard-seq-title">Seq ${index + 1}: ${BODS_QUOTE_TYPE_OPTIONS[s.moveType] || 'New Seq'}</span>
+                                <span class="dashboard-seq-sub">${BODS_PACK_TYPE_OPTIONS[s.packOption] || 'No Packing Set'}</span>
                             </div>
 
                             <span class="dashboard-seq-volume dashboard-volume-display">${formatVolumeDisplayFromCuft(seqVolume)}</span>
@@ -5504,7 +5611,8 @@ function addSequence() {
         collections: [currentJob.properties[0].id],
         deliveries: [currentJob.properties[1] ? currentJob.properties[1].id : currentJob.properties[0].id],
         schedule: createEmptySequenceSchedule(),
-        quote: createEmptySequenceQuote()
+        quote: createEmptySequenceQuote(),
+        bodquoteguid: ""
     });
 
     activeSeqId = id;
@@ -9194,8 +9302,8 @@ function getSequenceLabelById(sequenceId) {
     if (seqIndex === -1) return "Unknown Sequence";
 
     const seq = currentJob.sequences[seqIndex];
-    const moveLabel = seq.moveType || "New Sequence";
-    const packLabel = seq.packOption || "No Packing Set";
+    const moveLabel = BODS_QUOTE_TYPE_OPTIONS[seq.moveType] || "New Sequence";
+    const packLabel = BODS_PACK_TYPE_OPTIONS[seq.packOption] || "No Packing Set";
 
     return "Seq #" + (seqIndex + 1) + ": " + moveLabel + " / " + packLabel;
 }
@@ -16453,8 +16561,8 @@ function renderQuoteSequenceSelect() {
     const selectedId = getQuoteSelectedSequenceId();
 
     select.innerHTML = currentJob.sequences.map(function(seq, idx) {
-        const moveLabel = seq.moveType || "New Sequence";
-        const packLabel = seq.packOption || "No Packing Set";
+        const moveLabel = BODS_QUOTE_TYPE_OPTIONS[seq.moveType] || "New Sequence";
+        const packLabel = BODS_PACK_TYPE_OPTIONS[seq.packOption] || "No Packing Set";
         const label = "Seq #" + (idx + 1) + ": " + moveLabel + " / " + packLabel;
         const selected = String(seq.id) === String(selectedId) ? "selected" : "";
         return '<option value="' + seq.id + '" ' + selected + '>' + label + '</option>';
@@ -18470,8 +18578,8 @@ function renderScheduleSequenceDropdown() {
     const selectedSeqId = activeSeqId || getDefaultSequenceId();
 
     dropdown.innerHTML = currentJob.sequences.map(function(seq, idx) {
-        const moveLabel = seq.moveType || "New Sequence";
-        const packLabel = seq.packOption || "No Packing Set";
+        const moveLabel = BODS_QUOTE_TYPE_OPTIONS[seq.moveType] || "New Sequence";
+        const packLabel = BODS_PACK_TYPE_OPTIONS[seq.packOption] || "No Packing Set";
         const label = "Seq #" + (idx + 1) + ": " + moveLabel + " / " + packLabel;
         const selected = String(seq.id) === String(selectedSeqId) ? "selected" : "";
         return '<option value="' + seq.id + '" ' + selected + '>' + label + '</option>';
