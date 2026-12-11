@@ -5291,6 +5291,42 @@ function openMileageRouteInGoogleMaps() {
 }
 
 // Sequence tab rendering
+// Sequence route mileage is separate from schedule legs and costed mileage.
+// Preview-only BODS key. Keep the source as the final saved whole miles for this sequence.
+function buildBodsSequenceMileageDraft(seq) {
+    const miles = seq?.routeMileageMiles;
+    return Number.isSafeInteger(miles) && miles >= 0 ? { mileage: miles } : {};
+}
+
+function saveSequenceRouteMileage(input) {
+    const seq = currentJob?.sequences.find(s => s.id == activeSeqId);
+    if (!seq || seq.isSaved) return false;
+    const error = document.getElementById("sequence-mileage-error");
+    const raw = input.value.trim();
+    const miles = raw === "" ? null : Number(raw);
+    if (input.validity.badInput || (miles !== null && (!/^\d+$/.test(raw) || !Number.isSafeInteger(miles)))) {
+        input.setAttribute("aria-invalid", "true");
+        error.textContent = "Enter a whole number of miles (0 or more), or leave it blank.";
+        return false;
+    }
+
+    const previous = seq.routeMileageMiles;
+    if (miles === null) delete seq.routeMileageMiles;
+    else seq.routeMileageMiles = miles;
+    if (!saveToDevice()) {
+        if (previous === undefined) delete seq.routeMileageMiles;
+        else seq.routeMileageMiles = previous;
+        error.textContent = "Mileage could not be saved on this device.";
+        return false;
+    }
+    input.value = miles === null ? "" : String(miles);
+    input.removeAttribute("aria-invalid");
+    error.textContent = "";
+    const preview = document.getElementById("sequence-mileage-json");
+    if (preview) preview.textContent = JSON.stringify(buildBodsSequenceMileageDraft(seq), null, 2);
+    return true;
+}
+
 function renderSequenceUI() {
     const seq = currentJob.sequences.find(s => s.id == activeSeqId);
             const isSaved = seq.isSaved;
@@ -5335,6 +5371,21 @@ document.getElementById('seq-switcher').innerHTML = currentJob.sequences.map((s,
                             ${Object.entries(BODS_QUOTE_TYPE_OPTIONS).map(([id, label]) => `<option value="${escapeHtml(id)}" ${seq.moveType===id?'selected':''}>${escapeHtml(label)}</option>`).join('')}
                         </select>
                     </div>
+                </div>
+                <div style="margin:12px 0">
+                    <label class="mini-label" for="sequence-mileage-miles">Mileage (whole miles)</label>
+                    <input id="sequence-mileage-miles" type="number" min="0" step="1" inputmode="numeric"
+                        class="input-field border-2" style="display:block;width:100%;max-width:10rem" ${status}
+                        value="${escapeHtml(String(seq.routeMileageMiles ?? ""))}" aria-describedby="sequence-mileage-hint sequence-mileage-error"
+                        onchange="saveSequenceRouteMileage(this)"
+                        oninput="this.removeAttribute('aria-invalid'); document.getElementById('sequence-mileage-error').textContent = ''">
+                    <small id="sequence-mileage-hint">Collection to delivery only. Does not change costing mileage.</small>
+                    <small id="sequence-mileage-error" style="display:block;color:#b91c1c" role="status"></small>
+                    <details style="margin-top:8px;font-size:.875rem">
+                        <summary>Preview draft BODS mileage JSON</summary>
+                        <p>Saved mileage for this sequence only. Example field name; nothing is sent.</p>
+                        <pre id="sequence-mileage-json" style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(JSON.stringify(buildBodsSequenceMileageDraft(seq), null, 2))}</pre>
+                    </details>
                 </div>
                 <div class="space-y-6 pt-4 border-t border-slate-200">
                     <div><label class="mini-label !text-blue-500 font-black">Collection Points</label>
@@ -11183,7 +11234,8 @@ function openBodsSpecialInstructionsReview() {
     const update = () => {
         preview.textContent = buildBodsSpecialInstructionsPreview(editor.value) ||
             "No special instructions.";
-        const fields = {};
+        const sequence = currentJob?.sequences.find(seq => String(seq.id) === String(sequenceId));
+        const fields = buildBodsSequenceMileageDraft(sequence);
         const specialInstructions = buildBodsSpecialInstructionsPreview(editor.value, false);
         const exclusions = buildBodsExclusionsPreview(sequenceId, items, false);
         if (specialInstructions) fields.specialInstructions = specialInstructions;
