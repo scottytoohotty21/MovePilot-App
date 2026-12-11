@@ -11083,6 +11083,126 @@ function buildResponsibilitiesSummary(summary, items) {
         editableNotes: editableNotes
     };
 }
+// Review-only BODS quote text; leave the inventory PDF and source notes unchanged.
+function buildBodsExclusionsPreview(sequenceId, allItems, showBullets = true) {
+    if (!sequenceId) return "";
+    const items = allItems.filter(entry => String(entry.sequenceId) === String(sequenceId));
+    const responsibilities = buildResponsibilitiesSummary(buildListedSummary(items), items);
+    const compact = text => String(text || "").replace(/\s+/g, " ").trim();
+    const uniqueLines = lines => {
+        const seen = new Set();
+        return lines.map(compact).filter(line => {
+            const key = line.toLowerCase();
+            if (!key || seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        });
+    };
+    const excluded = uniqueLines(items.filter(entry => entry.excluded).map(entry => {
+        const name = compact(entry.itemName);
+        if (!name) return "";
+        const room = compact(entry.roomName || entry.room || entry.location || "");
+        const qty = Number(entry.qty || 0);
+        const note = compact(entry.note);
+        return (room ? room + ": " : "") + (qty > 1 ? qty + " × " : "") + name +
+            (note ? " (" + note + ")" : "");
+    }));
+    const duties = uniqueLines([...responsibilities.editableNotes, ...responsibilities.autoNotes]);
+    return [
+        excluded.length ? "Excluded Items: " + excluded.join(", ") : "",
+        duties.length ? "What you need to do before the move\n" + duties.map(line => (showBullets ? "• " : "") + line).join("\n") : ""
+    ].filter(Boolean).join("\n\n");
+}
+
+const BODS_QUOTE_SERVICE_TYPES = [
+    ["dismantle", "Dismantle and reassemble"],
+    ["expWrap", "Export wrapping"],
+    ["crated", "Crating"],
+    ["disconnect", "Disconnection"]
+];
+
+function getBodsSpecialInstructionOptions(sequenceId, items) {
+    if (!sequenceId) return [];
+    return BODS_QUOTE_SERVICE_TYPES.flatMap(([field, label]) => {
+        const names = items.filter(item => item && !item.excluded &&
+            String(item.sequenceId) === String(sequenceId) && item[field])
+            .map(item => {
+                const name = String(item.itemName || "").replace(/\s+/g, " ").trim();
+                const room = String(item.roomName || item.room || "").replace(/\s+/g, " ").trim();
+                const qty = Number(item.qty || 0);
+                return name ? (room ? room + ": " : "") + (qty > 1 ? qty + " × " : "") + name : "";
+            }).filter(Boolean);
+        return names.length ? [{field, text: label + ": " + names.join(", ")}] : [];
+    });
+}
+
+function buildBodsSpecialInstructionsPreview(quoteNotes, showBullets = true) {
+    const seen = new Set();
+    return String(quoteNotes || "").split(/\r?\n/).map(line => line.trim()).filter(line => {
+        const key = line.toLowerCase().replace(/\s+/g, " ");
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    }).map(line => showBullets && line !== "Crew Notes" ? "• " + line : line).join("\n");
+}
+
+function openBodsSpecialInstructionsReview() {
+    const panel = document.getElementById("bods-special-review");
+    if (!panel) return;
+    if (!panel.hidden) {
+        panel.hidden = true;
+        return;
+    }
+    const sequenceId = listedSequenceFilter !== "__all__" ? listedSequenceFilter : activeSeqId;
+    const items = getListedInventoryItems();
+    const options = getBodsSpecialInstructionOptions(sequenceId, items);
+    const crewNotes = ensureCrewInstructionNotes()
+        .flatMap(note => String(note || "").split(/\r?\n/))
+        .map(line => line.trim()).filter(Boolean);
+    panel.hidden = false;
+    panel.innerHTML = `
+        <p><strong>${escapeHtml(getSequenceLabelById(sequenceId))}</strong></p>
+        <p>Draft only. Crew Notes are included below. Review the wording before it goes on a BODS quote.</p>
+        <label for="bods-special-quote-notes">Quote wording (one entry per line)</label>
+        <textarea id="bods-special-quote-notes" class="customer-responsibility-input" rows="4" style="display:block;width:100%"></textarea>
+        <p><strong>Special Instructions preview</strong></p>
+        <div id="bods-special-preview-text" style="white-space:pre-wrap;overflow-wrap:anywhere"></div>
+        <details>
+            <summary>Preview draft BODS JSON</summary>
+            <p>Example field names only. Nothing is sent.</p>
+            <pre id="bods-quote-notes-json" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+        </details>
+    `;
+    const editor = panel.querySelector("textarea");
+    const preview = panel.querySelector("#bods-special-preview-text");
+    const json = panel.querySelector("#bods-quote-notes-json");
+    editor.value = [
+        ...options.map(option => option.text),
+        ...(crewNotes.length ? ["Crew Notes", ...crewNotes] : [])
+    ].join("\n");
+    const update = () => {
+        preview.textContent = buildBodsSpecialInstructionsPreview(editor.value) ||
+            "No special instructions.";
+        const fields = {};
+        const specialInstructions = buildBodsSpecialInstructionsPreview(editor.value, false);
+        const exclusions = buildBodsExclusionsPreview(sequenceId, items, false);
+        if (specialInstructions) fields.specialInstructions = specialInstructions;
+        if (exclusions) fields.exclusions = exclusions;
+        json.textContent = JSON.stringify(fields, null, 2);
+    };
+    editor.addEventListener("input", update);
+    update();
+}
+
+function openBodsExclusionsPreview() {
+    const sequenceId = listedSequenceFilter !== "__all__" ? listedSequenceFilter : activeSeqId;
+    const body = buildBodsExclusionsPreview(sequenceId, getListedInventoryItems());
+    const label = sequenceId ? getSequenceLabelById(sequenceId) : "No sequence selected";
+    return appAlert(label + "\nPreview only. Nothing will be sent to BODS.\n\n" +
+        (body || "No exclusions or customer responsibilities on this sequence."),
+        "BODS Exclusions preview");
+}
+
 function activeSequenceShouldCondenseExportWrapSummary() {
     if (!currentJob || !activeSeqId || !Array.isArray(currentJob.sequences)) {
         return false;
@@ -11390,6 +11510,7 @@ ${getSurveyorSignatureHtml()}
 
         <div class="listed-stat-card">
     <div class="listed-stat-label">Exclusions & Customer Responsibilities</div>
+            <button type="button" class="customer-responsibility-add" onclick="openBodsExclusionsPreview()">Preview BODS exclusions</button>
 
     <div class="space-y-3 text-[10px] font-black text-slate-900 uppercase leading-5">
         <div>
@@ -11441,6 +11562,8 @@ ${getSurveyorSignatureHtml()}
 
                 <div class="listed-stat-card">
             <div class="listed-stat-label">Crew Instructions / Responsibilities</div>
+            <button type="button" class="customer-responsibility-add" onclick="openBodsSpecialInstructionsReview()">Preview BODS Special Instructions</button>
+            <div id="bods-special-review" hidden style="margin:10px 0;padding:12px;border:1px solid #cbd5e1;border-radius:8px"></div>
 
             <div class="space-y-3 text-[10px] font-black text-slate-900 uppercase leading-5">
                 <div>
