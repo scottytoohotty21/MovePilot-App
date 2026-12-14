@@ -16274,10 +16274,14 @@ function getQuoteAddonCustomerPricePence(line) {
         Number.isSafeInteger(oldQuantity) && oldQuantity > 0 && Number.isSafeInteger(oldTotal) ? oldTotal : null;
 }
 
+function getQuoteAddonVatBps(line) {
+    return Number.isInteger(line.customerVatBps) && line.customerVatBps >= 0 && line.customerVatBps <= 10000
+        ? line.customerVatBps : 2000;
+}
+
 function getQuoteAddonAmounts(line) {
     const net = getQuoteAddonCustomerPricePence(line);
-    const vatBps = Number.isInteger(line.customerVatBps) && line.customerVatBps >= 0 && line.customerVatBps <= 10000
-        ? line.customerVatBps : 2000;
+    const vatBps = getQuoteAddonVatBps(line);
     if (net === null || !Number.isSafeInteger(net * vatBps + 5000)) return null;
     const vat = Math.floor((net * vatBps + 5000) / 10000);
     if (!Number.isSafeInteger(net + vat)) return null;
@@ -17641,21 +17645,21 @@ function updateQuoteLine(sequenceId, lineId, field, value, lineType, shouldReren
             line.manualCoreQuantity = line.qtyEntered;
             if (!line.manualCoreQuantity) syncQuotePricingFromSchedule(sequenceId);
         }
-    } else if (lineType === "additional" && (field === "customerTotalPricePence" || field === "customerVatBps")) {
+    } else if (lineType === "additional" && field === "customerVatBps") {
+        if (value !== "20" && value !== "0") return;
+        line.customerVatBps = Number(value) * 100;
+    } else if (lineType === "additional" && field === "customerTotalPricePence") {
         if (value === "") {
             delete line[field];
         } else {
             if (!/^\d+(?:\.\d{1,2})?$/.test(value)) return;
             const [whole, fraction = ""] = value.split(".");
             const minor = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
-            if (!Number.isSafeInteger(minor) || minor < 0 ||
-                minor > (field === "customerVatBps" ? 10000 : 999999999)) return;
+            if (!Number.isSafeInteger(minor) || minor < 0 || minor > 999999999) return;
             line[field] = minor;
         }
-        if (field === "customerTotalPricePence") {
-            delete line.customerUnitPricePence;
-            line.qty = 1;
-        }
+        delete line.customerUnitPricePence;
+        line.qty = 1;
     } else if (field === "unitCost") {
     line.unitCost = Number(value || 0);
     line.unitCostEntered = value !== "";
@@ -17935,7 +17939,8 @@ function renderQuoteAdditionalCostsGrid(sequenceId) {
         const custom = line.label === "Custom";
         const customerPrice = getQuoteAddonCustomerPricePence(line);
         const price = customerPrice === null ? "" : (customerPrice / 100).toFixed(2);
-        const rate = Number.isInteger(line.customerVatBps) ? line.customerVatBps / 100 : 20;
+        const rate = getQuoteAddonVatBps(line) / 100;
+        const legacyRate = rate !== 20 && rate !== 0;
         const update = (field, rerender = false) =>
             `updateQuoteLine('${sequenceId}','${line.id}','${field}',this.value,'additional',${rerender})`;
         return `<div class="pricing-row quote-addon-row" data-addon-row="${line.id}">
@@ -17952,7 +17957,11 @@ function renderQuoteAdditionalCostsGrid(sequenceId) {
             <span>Total incl. VAT <strong id="quote-line-total-additional-${line.id}">${amounts ? "£" + quoteMoney(amounts.grossPence / 100) : "—"}</strong></span>
           </div>
           <details class="quote-addon-options"><summary>VAT rate (default 20%)</summary>
-            <label>VAT rate (%) <input class="field quote-cost-editable-field" type="number" min="0" max="100" step="0.01" value="${rate}" onchange="if(this.validity.valid){${update("customerVatBps")}}else{this.reportValidity()}" /></label>
+            <label>VAT rate <select class="field quote-cost-editable-field" onchange="${update("customerVatBps")}">
+              ${legacyRate ? `<option value="" selected disabled>Saved rate: ${rate}%</option>` : ""}
+              <option value="20" ${rate === 20 ? "selected" : ""}>20%</option>
+              <option value="0" ${rate === 0 ? "selected" : ""}>0%</option>
+            </select></label>
           </details>
           <button type="button" class="quote-delete-x-btn" aria-label="Remove add-on" onclick="deleteQuoteLine('${sequenceId}','${line.id}','additional')">×</button>
         </div>`;
