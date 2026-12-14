@@ -19954,32 +19954,36 @@ function optionHtml(options, selected){
     return options.map(opt => `<option value="${opt}" ${String(opt) === String(selected) ? "selected" : ""}>${opt}</option>`).join("");
 }
 
-// Keep the Auto Plan choices and existing stored task names compatible.
-const MANUAL_SCHEDULE_TASK_OPTIONS = [
-    ["Pack", "Pack"],
-    ["Load", "Load"],
-    ["Pack and part Load", "Pack & Part load"],
-    ["Pack, Load & Deliver", "Pack, load and Deliver"],
-    ["Load and Deliver", "Load and deliver"],
-    ["Load and Travel", "Load and Travel"],
-    ["Deliver", "Deliver"],
-    ["Travel & Deliver", "Travel & Deliver"],
-    ["Deliver & Return", "Deliver & Return"],
-    ["Unpack", "Unpack"],
-    ["Hold", "Hold"]
-];
+// Display the BODS list in screen order while retaining task values that
+// already drive the schedule calculations.
+const BODS_METHOD_TYPE_ORDER = [14, 12, 22, 23, 3, 4, 5, 6, 20, 9, 7, 13, 8, 10, 26, 21, 11, 27, 15, 2, 16, 17, 18, 19, 25, 28];
+const BODS_METHOD_TYPE_TASK_VALUES = Object.freeze({
+    4: "Pack and part Load",
+    6: "Load and Deliver",
+    9: "Pack, Load & Deliver",
+    20: "Load and Travel",
+    21: "Travel & Deliver"
+});
+const MANUAL_SCHEDULE_TASK_OPTIONS = BODS_METHOD_TYPE_ORDER.map(id => [
+    BODS_METHOD_TYPE_TASK_VALUES[id] || BODS_METHOD_TYPES[id],
+    BODS_METHOD_TYPES[id]
+]);
 
 function taskOptionHtml(selectedTask) {
     const currentTask = String(selectedTask || "").trim();
     if (!isScheduleAutoMode()) {
-        const choices = MANUAL_SCHEDULE_TASK_OPTIONS.slice();
-        // Keep an older or Auto-built task visible on its existing row.
-        if (currentTask && !choices.some(([value]) => value === currentTask)) {
-            choices.unshift([currentTask, currentTask]);
-        }
-        return choices.map(([value, label]) =>
-            `<option value="${escapeHtml(value)}" ${value === currentTask ? "selected" : ""}>${escapeHtml(label)}</option>`
-        ).join("");
+        const choices = MANUAL_SCHEDULE_TASK_OPTIONS;
+        const matchingTask = choices.find(([value]) => value === currentTask)
+            || choices.find(([, label]) => label === currentTask);
+        // Preserve a saved legacy/Auto-built task without offering it on new rows.
+        const legacyOption = currentTask && !matchingTask
+            ? `<option value="${escapeHtml(currentTask)}" selected disabled>${escapeHtml(currentTask)} (saved)</option>`
+            : "";
+        return `<option value="" disabled ${!currentTask ? "selected" : ""}>Please Select...</option>`
+            + legacyOption
+            + choices.map(([value, label]) =>
+                `<option value="${escapeHtml(value)}" ${matchingTask?.[0] === value ? "selected" : ""}>${escapeHtml(label)}</option>`
+            ).join("");
     }
 
     const taskOptions = TASK_OPTIONS.slice();
