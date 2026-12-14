@@ -18083,8 +18083,18 @@ function createManualScheduleRow(overrides) {
     return Object.assign(row, overrides || {});
 }
 
-function getDefaultManualScheduleRows() {
-    return [createManualScheduleRow()];
+function createDefaultManualTravelLegs(sequence) {
+    const collectionId = String(sequence?.collections?.[0] ?? "");
+    const deliveryId = String(sequence?.deliveries?.[0] ?? "");
+    return [
+        createEmptyScheduleLeg("Depot", collectionId, 30),
+        createEmptyScheduleLeg(collectionId, deliveryId, 30),
+        createEmptyScheduleLeg(deliveryId, "Depot", 30)
+    ];
+}
+
+function getDefaultManualScheduleRows(sequence) {
+    return [createManualScheduleRow(sequence ? { legs: createDefaultManualTravelLegs(sequence) } : undefined)];
 }
 
 function createEmptyScheduleLeg(from = "Depot", to = "", minutes = 0, miles = 0, roadType = "Road") {
@@ -18561,6 +18571,8 @@ function copyManualScheduleRow(day, legs) {
         groupId: day.groupId || createId(),
         dayPart: safeDayPart,
         task: day.task || "Load and Deliver",
+        ...(typeof day.method === "string" && day.method ? { method: day.method } : {}),
+        ...(typeof day.remarks === "string" && day.remarks ? { remarks: day.remarks } : {}),
         travelPattern: day.travelPattern || "None",
         completionWindow: day.completionWindow || "None",
         date: day.date || "",
@@ -18584,7 +18596,8 @@ function loadManualScheduleFromActiveSequence() {
     const schedule = ensureSequenceScheduleShape(seq);
 
     if (!Array.isArray(schedule.manualDays) || schedule.manualDays.length === 0) {
-        schedule.manualDays = getDefaultManualScheduleRows();
+        // Seed only an uninitialised Manual plan; never refill an existing day's legs.
+        schedule.manualDays = getDefaultManualScheduleRows(schedule.scheduleMode === "manual" ? seq : null);
     }
 
     manualSchedule = schedule.manualDays.map(function(day) {
@@ -18600,9 +18613,9 @@ function loadManualScheduleFromActiveSequence() {
     });
 }
 
-function saveManualScheduleToActiveSequence() {
+function saveManualScheduleToActiveSequence(syncMileage = true) {
     const seq = getActiveSequenceRecord();
-    if (!seq) return;
+    if (!seq) return false;
 
     const schedule = ensureSequenceScheduleShape(seq);
 
@@ -18611,10 +18624,34 @@ function saveManualScheduleToActiveSequence() {
         return copyManualScheduleRow(day, day.legs);
     });
 
-    syncPlannerMileageToCosting(seq.id);
+    if (syncMileage) syncPlannerMileageToCosting(seq.id);
 
-    saveToDevice();
+    return saveToDevice();
 }
+
+function saveManualScheduleText(input) {
+    if (isScheduleAutoMode()) return;
+    const field = input.dataset.scheduleText;
+    if (field !== "method" && field !== "remarks") return;
+    const day = manualSchedule.find(row => String(row.id) === input.dataset.scheduleRow);
+    if (!day) return;
+
+    const previous = day[field];
+    if (input.value) day[field] = input.value;
+    else delete day[field];
+    if (!saveManualScheduleToActiveSequence(false)) {
+        if (previous === undefined) delete day[field];
+        else day[field] = previous;
+        const schedule = ensureSequenceScheduleShape(getActiveSequenceRecord());
+        const storedRow = schedule.manualDays.find(row => String(row.id) === input.dataset.scheduleRow);
+        if (storedRow) {
+            if (previous === undefined) delete storedRow[field];
+            else storedRow[field] = previous;
+        }
+        appAlert("This edit could not be saved on this device. Copy your text before leaving this page.", "Schedule not saved");
+    }
+}
+
 function renderScheduleModeSelector() {
     const dropdown = document.getElementById("schedule-seq-select");
 
@@ -20426,6 +20463,76 @@ function handleLoadingVariantToolbarChange(value) {
     saveToDevice();
     renderScheduleCalculator();
 }
+// Delivery access is descriptive and separate from Completion Day and all costing.
+const DELIVERY_ACCESS_TIMES = { "09:00": "9 am", "13:00": "1 pm" };
+
+function getManualScheduleDayGroups() {
+    return [...new Set(manualSchedule.map(day => String(day.groupId)))];
+}
+
+function renderManualDeliveryAccess() {
+    const toolbar = document.getElementById("scheduleVolumeBadge")?.closest(".schedule-toolbar");
+    if (!toolbar) return;
+    let panel = document.getElementById("schedule-delivery-access");
+    if (isScheduleAutoMode()) {
+        panel?.remove();
+        return;
+    }
+    const seq = getActiveSequenceRecord();
+    if (!seq) return;
+    if (!panel) {
+        panel = document.createElement("div");
+        panel.id = "schedule-delivery-access";
+        panel.style.cssText = "margin:0 0 12px;padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px";
+        toolbar.after(panel);
+    }
+    const groups = getManualScheduleDayGroups();
+    const setting = ensureSequenceScheduleShape(seq).deliveryAccess;
+    const selected = groups.includes(String(setting?.groupId)) ? String(setting.groupId) : "";
+    const time = selected && Object.hasOwn(DELIVERY_ACCESS_TIMES, setting?.time) ? setting.time : "";
+    panel.innerHTML = `
+        <div class="mini-label" style="margin-bottom:6px">Delivery access</div>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-width:32rem">
+            <label style="min-width:0"><span class="mini-label">Access day</span>
+                <select class="field" id="schedule-access-day" onchange="saveManualDeliveryAccess()" style="width:100%">
+                    <option value="">Not set</option>
+                    ${groups.map((id, i) => `<option value="${escapeHtml(id)}" ${id === selected ? "selected" : ""}>Day ${i + 1}</option>`).join("")}
+                </select>
+            </label>
+            <label style="min-width:0"><span class="mini-label">Access time</span>
+                <select class="field" id="schedule-access-time" onchange="saveManualDeliveryAccess()" style="width:100%" ${selected ? "" : "disabled"}>
+                    <option value="">Not set</option>
+                    ${Object.entries(DELIVERY_ACCESS_TIMES).map(([value, label]) => `<option value="${value}" ${value === time ? "selected" : ""}>${label}</option>`).join("")}
+                </select>
+            </label>
+        </div>
+        ${setting?.groupId && !selected ? '<small role="status">The access day is no longer in the schedule. Choose a day again.</small>' : ""}`;
+}
+
+function saveManualDeliveryAccess() {
+    if (isScheduleAutoMode()) return;
+    const seq = getActiveSequenceRecord();
+    if (!seq) return;
+    const schedule = ensureSequenceScheduleShape(seq);
+    const day = document.getElementById("schedule-access-day").value;
+    const time = document.getElementById("schedule-access-time").value;
+    const previous = schedule.deliveryAccess;
+    if (!day || !getManualScheduleDayGroups().includes(day)) {
+        delete schedule.deliveryAccess;
+    } else {
+        schedule.deliveryAccess = {
+            groupId: day,
+            time: Object.hasOwn(DELIVERY_ACCESS_TIMES, time) ? time : ""
+        };
+    }
+    if (!saveManualScheduleToActiveSequence(false)) {
+        if (previous === undefined) delete schedule.deliveryAccess;
+        else schedule.deliveryAccess = previous;
+        appAlert("Delivery access could not be saved on this device.", "Schedule not saved");
+    }
+    renderManualDeliveryAccess();
+}
+
 function renderScheduleToolbarOperatingBranch() {
     const select = document.getElementById("scheduleToolbarOperatingBranch");
     if (!select) return;
@@ -20489,11 +20596,7 @@ function addScheduleDay(buttonEl) {
             dayPart: "Full Day",
             task: "Load and Deliver",
             operatingBranch: selectedOperatingBranch,
-            legs: [
-                createEmptyScheduleLeg("Depot", collectionId, 30),
-                createEmptyScheduleLeg(collectionId, deliveryId, 30),
-                createEmptyScheduleLeg(deliveryId, "Depot", 30)
-            ]
+            legs: createDefaultManualTravelLegs(seq)
         }));
         commitManualScheduleEdit();
         return;
@@ -20978,6 +21081,12 @@ function clearOvertimeFromScheduleDay(dayId) {
 
     commitManualScheduleEdit();
 }
+function hasSplitScheduleTextConflict(first, second) {
+    return Boolean(second && ["method", "remarks"].some(key =>
+        first[key]?.trim() && second[key]?.trim() && first[key] !== second[key]
+    ));
+}
+
 // Convert only a compatible split first day, at the surveyor's request.
 function getManualFirstDayFullRow(groupId) {
     if (isScheduleAutoMode() || manualSchedule[0]?.groupId !== groupId) return null;
@@ -20987,6 +21096,7 @@ function getManualFirstDayFullRow(groupId) {
     const [first, second] = rows;
     let task = first.task;
     if (second) {
+        if (hasSplitScheduleTextConflict(first, second)) return null;
         if (first.dayPart === second.dayPart || ["vans","men","operatingBranch","completionWindow"].some(key => first[key] !== second[key])) return null;
         if (first.date && second.date && first.date !== second.date) return null;
         if (first.task === "Load" && second.task === "Deliver") task = "Load and Deliver";
@@ -20995,6 +21105,8 @@ function getManualFirstDayFullRow(groupId) {
     }
     return {
         ...first,
+        ...(second?.method?.trim() && !first.method?.trim() ? { method: second.method } : {}),
+        ...(second?.remarks?.trim() && !first.remarks?.trim() ? { remarks: second.remarks } : {}),
         task,
         dayPart: "Full Day",
         hours: 8,
@@ -21030,7 +21142,10 @@ function renderManualDayPart(day, groupIndex) {
     if (groupIndex === 0 && getManualFirstDayFullRow(day.groupId)) {
         return `<select class="field" aria-label="Day Part" onchange="makeManualFirstDayFull('${day.groupId}')">${saved}<option value="Full Day">Full Day</option></select>`;
     }
-    return `<select class="field" aria-label="Day Part" disabled title="Saved split day. New Manual days are Full Day only.">${saved}</select>`;
+    const groupRows = manualSchedule.filter(row => row.groupId === day.groupId);
+    const note = groupIndex === 0 && hasSplitScheduleTextConflict(groupRows[0], groupRows[1])
+        ? '<small style="display:block">Make the AM and PM notes agree, then reopen Schedule to combine.</small>' : "";
+    return `<select class="field" aria-label="Day Part" disabled title="Saved split day. New Manual days are Full Day only.">${saved}</select>${note}`;
 }
 
 function renderSchedulePlanner(){
@@ -21038,6 +21153,7 @@ function renderSchedulePlanner(){
     if (!list) return;
     renderScheduleToolbarOperatingBranch();
     renderScheduleToolbarLoadingVariant();
+    renderManualDeliveryAccess();
 
     const state = getState();
     const packing = calcPacking(state);
@@ -21111,8 +21227,8 @@ function renderSchedulePlanner(){
 
                 <div class="schedule-grid">
                     <div>
-                        <label class="mini-label">Task</label>
-                        <select class="field" onchange="updateScheduleDay('${day.id}','task',this.value)">
+                        <label class="mini-label">${manualLayout ? "Method type" : "Task"}</label>
+                        <select class="field"${manualLayout ? ' aria-label="Method type"' : ''} onchange="updateScheduleDay('${day.id}','task',this.value)">
                             ${taskOptionHtml(day.task)}
                         </select>
                     </div>
@@ -21171,6 +21287,24 @@ function renderSchedulePlanner(){
 
                         ${manualLayout ? "" : renderScheduleDayDate(day)}
                 </div>
+
+                ${manualLayout ? `
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:10px;margin-top:10px">
+                        <label style="min-width:0">
+                            <span class="mini-label">Method</span>
+                            <textarea class="field" rows="2" style="width:100%;min-height:3.5rem;resize:vertical"
+                                data-schedule-row="${escapeHtml(String(day.id))}" data-schedule-text="method"
+                                onchange="saveManualScheduleText(this)">
+${escapeHtml(day.method)}</textarea>
+                        </label>
+                        <label style="min-width:0">
+                            <span class="mini-label">Remarks</span>
+                            <textarea class="field" rows="2" style="width:100%;min-height:3.5rem;resize:vertical"
+                                data-schedule-row="${escapeHtml(String(day.id))}" data-schedule-text="remarks"
+                                onchange="saveManualScheduleText(this)">
+${escapeHtml(day.remarks)}</textarea>
+                        </label>
+                    </div>` : ""}
 
                                 ${renderScheduleLegs(day, state, plannerTotals)}
 
