@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>MovePilot Survey App - Refactored</title>
 
+    <meta name="theme-color" content="#172554">
+    <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+    <link rel="icon" href="icon-192.png">
     <link rel="stylesheet" href="styles.css">
 </head>
 <body class="p-4 pb-12">
@@ -83,6 +86,7 @@
 </div>
         </div>
 
+        <p id="offline-status" role="status" style="background:#e7f1ed;color:#164b35;padding:8px 12px;border-radius:8px;margin:0 0 12px;font-weight:700">Preparing offline startup…</p>
         <p id="crm-import-feedback" role="alert" hidden
            style="padding:12px 16px;margin:0 0 16px;border:2px solid #b45309;border-radius:10px;background:#fef3c7;color:#78350f;font-weight:700"></p>
         <section id="manual-entry-area" class="shadow-xl">
@@ -109,7 +113,7 @@ Enter as: Surname, First Name
 
     <main id="view-editor" class="hidden">
         <div class="flex justify-between items-center mb-4">
-            <button onclick="exitToDashboard()" class="text-[10px] font-black uppercase text-blue-600">← Back to Dashboard</button>
+            <button onclick="if (saveToDevice()) exitToDashboard(); else appAlert('The survey could not be saved on this device. Keep this screen open and do not clear browser data.', 'Survey Not Saved');" class="text-[10px] font-black uppercase text-blue-600">← Back to Dashboard</button>
             <div class="text-[10px] font-black text-slate-400 uppercase italic">Active Survey Entry</div>
         </div>
 
@@ -848,6 +852,7 @@ Enter as: Surname, First Name
         <script src="https://alcdn.msauth.net/browser/2.35.0/js/msal-browser.min.js"></script>
 <script src="sharepoint.js"></script>
 <script src="app.js"></script>
+<script defer src="offline.js"></script>
 <!-- WARDROBE MODAL -->
 <div id="wardrobe-overlay" class="wardrobe-overlay" onclick="closeWardrobeModal()">
     <div class="wardrobe-panel" onclick="event.stopPropagation()">
