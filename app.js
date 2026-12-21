@@ -10869,6 +10869,90 @@ function buildMaterialsSummary(items) {
     return summary;
 }
 
+// Read-only BODS test draft. The write endpoint, field names and volume unit
+// must be confirmed before wiring a sender. This never calls the network.
+const BODS_DRAFT_BOX_TYPES = new Map([
+    ["AP BOX", ["Odds", "AP", "AP"]],
+    ["CG BOX", ["China", "CG", "C/G"]],
+    ["BOOK BOX", ["Book", "BOOK", "Book"]],
+    ["LINEN BOX", ["Linen", "LINEN", "Linen"]],
+    ["WR BOX", ["Wardrobe", "WR", "Wardrobe"]]
+]);
+
+function buildBodsBoxVolumeDraft(items, sequenceId) {
+    const boxesByType = {Odds: 0, China: 0, Book: 0, Linen: 0, Wardrobe: 0};
+    let furnitureVolumeCuFt = 0;
+    const warnings = new Set();
+
+    if (sequenceId == null || sequenceId === "") {
+        throw new TypeError("Select a sequence for the materials draft.");
+    }
+
+    for (const entry of items) {
+        if (!entry || entry.excluded || String(entry.sequenceId) !== String(sequenceId)) continue;
+        const qty = Number(entry.qty);
+        if (qty === 0) continue;
+        if (!Number.isSafeInteger(qty) || qty < 0) {
+            warnings.add("An inventory line has an invalid quantity and is not included.");
+            continue;
+        }
+        const name = String(entry.itemName || "").trim().toUpperCase();
+        const volume = Number(entry.totalVolume == null || entry.totalVolume === ""
+            ? Number(entry.unitVolume || 0) * qty : entry.totalVolume);
+        if (!Number.isFinite(volume) || volume < 0) {
+            warnings.add("An inventory line has an invalid volume and is not included.");
+            continue;
+        }
+        const type = BODS_DRAFT_BOX_TYPES.get(name);
+        if (type) {
+            const [code, volumeKey, label] = type;
+            boxesByType[code] += qty;
+            if (Math.abs(volume - BOX_VOLUMES[volumeKey] * qty) > 0.0001) {
+                warnings.add(label + " carton volume differs from the standard size. Check what BODS will calculate.");
+            }
+            continue;
+        }
+        // Unsupported packaging isn't reclassified as furniture. In particular,
+        // don't silently treat owner-packed/MFO volume as a standard carton.
+        if (entry.kind === "box" || isListedBoxItem(name) || name === "MFO" ||
+            name === "PBO (PACKED BY OWNER BOX)" ||
+            /^(BOX\b|PACK [2346]\b|CRATE\b|PLASTIC CRATE\b)|\b(BOX|CARTON)$/.test(name)) {
+            warnings.add((name || "Packaging") + " is not mapped in this draft.");
+            continue;
+        }
+        furnitureVolumeCuFt += volume;
+    }
+
+    return {draft: {boxesByType, furnitureVolumeCuFt}, warnings: Array.from(warnings)};
+}
+
+function refreshBodsBoxVolumePreview() {
+    const picker = document.getElementById("bods-box-volume-sequence");
+    const output = document.getElementById("bods-box-volume-json");
+    const warnings = document.getElementById("bods-box-volume-warnings");
+    if (!picker || !output || !warnings || !currentJob) return;
+    const sequences = currentJob.sequences || [];
+    const sequence = sequences.find(seq => String(seq.id) === picker.value);
+    if (!sequence) {
+        output.value = "";
+        warnings.textContent = "Add a sequence to use this preview.";
+        return;
+    }
+
+    const items = getListedInventoryItems();
+    const result = buildBodsBoxVolumeDraft(items, sequence.id);
+    if (Object.values(currentJob.inventory?.materials || {}).some(count => Number(count) > 0)) {
+        result.warnings.push("Manually added job-level materials are not assigned to a sequence and are not included.");
+    }
+    const ids = new Set(sequences.map(seq => String(seq.id)));
+    if (items.some(entry => entry && !entry.excluded && Number(entry.qty) > 0 &&
+        !ids.has(String(entry.sequenceId)))) {
+        result.warnings.push("Some inventory lines have no matching sequence and are not included.");
+    }
+    output.value = JSON.stringify(result.draft, null, 2);
+    warnings.textContent = result.warnings.join(" ");
+}
+
 // Listed summaries and responsibility notes
 function buildListedSummary(items) {
     let includedVolume = 0;
@@ -11513,6 +11597,16 @@ ${getSurveyorSignatureHtml()}
             <div class="listed-stat-label">Included Volume & Materials Summary</div>
             <div class="listed-stat-value listed-volume-display">${formatListedSummaryVolumeDisplay(summary.includedVolume)}</div>
 <div class="listed-stat-sub">Included volume counted</div>
+            <details style="margin-top:12px">
+                <summary class="customer-responsibility-add" style="cursor:pointer">BODS box and furniture draft</summary>
+                <p style="margin:8px 0">Preview only. Nothing is sent. Furniture volume is shown in cu ft; the BODS request format and units are not confirmed.</p>
+                <label for="bods-box-volume-sequence">Sequence</label>
+                <select id="bods-box-volume-sequence" class="listed-filter-select" onchange="refreshBodsBoxVolumePreview()">
+                    ${(currentJob.sequences || []).map(seq => `<option value="${escapeHtml(String(seq.id))}" ${String(seq.id) === String(activeSeqId) ? "selected" : ""}>${escapeHtml(getSequenceLabelById(seq.id))}</option>`).join("")}
+                </select>
+                <p id="bods-box-volume-warnings" role="status" style="margin:8px 0;color:#854d0e"></p>
+                <textarea id="bods-box-volume-json" class="customer-responsibility-input" rows="11" readonly aria-label="Draft box quantities and furniture volume JSON" style="width:100%;font-family:monospace"></textarea>
+            </details>
 
             <div class="grid grid-cols-2 gap-4 text-[10px] font-black text-slate-900 uppercase leading-5 mt-4">
                 <div class="space-y-1">
@@ -11977,6 +12071,7 @@ function renderListedInventory() {
             buildListedSummary([]),
             buildMaterialsSummary([])
         );
+        refreshBodsBoxVolumePreview();
         return;
     }
 
@@ -11984,6 +12079,7 @@ function renderListedInventory() {
     const materialsSummary = buildMaterialsSummary(filteredItems);
 
     renderListedSummary(listedSummary, materialsSummary, filteredItems);
+    refreshBodsBoxVolumePreview();
     renderListedPhotoReview(filteredItems);
     const groupedSections = groupInventoryItemsForListedView(filteredItems);
 
