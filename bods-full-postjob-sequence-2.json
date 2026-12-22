@@ -1,0 +1,265 @@
+{
+  "schemaVersion": 2,
+  "crmId": "00000000-0000-4000-8000-000000000001",
+  "ref": "DUMMY-FULL-ONLY",
+  "bodquoteguid": "00000000-0000-4000-8000-000000000022",
+  "customer": {
+    "salutation": "Mr",
+    "firstName": "Sample",
+    "surname": "Customer",
+    "homePhone": "01632 960001",
+    "mobilePhone": "07700 900001",
+    "email": "sample@example.invalid"
+  },
+  "addresses": {
+    "collection": {
+      "addressKey": "1",
+      "role": "collection",
+      "label": "Collection Address",
+      "line1": "15",
+      "line2": "Example Road",
+      "line3": "Sample Village",
+      "line4": "North Quarter",
+      "town": "Sampletown",
+      "county": "Example County",
+      "postcode": "ZZ1 1ZZ",
+      "country": "United Kingdom",
+      "access": {
+        "propertyType": "House",
+        "vehicleAccess": "3 door",
+        "floors": "G+1",
+        "stairs": "Internal",
+        "lift": "No",
+        "distanceMetres": 20,
+        "distanceText": "20 Metres",
+        "parkingAndInstructions": "Keep driveway clear"
+      }
+    },
+    "delivery": {
+      "addressKey": "2",
+      "role": "delivery",
+      "label": "Delivery Address",
+      "line1": "20",
+      "line2": "Sample Avenue",
+      "line3": "Example Place",
+      "town": "Sampletown",
+      "county": "Example County",
+      "postcode": "ZZ1 2ZZ",
+      "country": "United Kingdom",
+      "contactPhone": "01632 960002",
+      "access": {
+        "propertyType": "Apartment",
+        "vehicleAccess": "Shuttle Van",
+        "floors": "2",
+        "stairs": "Internal",
+        "lift": "Yes",
+        "distanceMetres": 0,
+        "distanceText": "0 Metres",
+        "parkingAndInstructions": "Use loading bay"
+      }
+    },
+    "additionalAddresses": [
+      {
+        "addressKey": "3",
+        "role": "store",
+        "label": "Store",
+        "line1": "Example Storage",
+        "line2": "Demo Lane",
+        "postcode": "ZZ1 3ZZ",
+        "country": "United Kingdom",
+        "access": {}
+      }
+    ]
+  },
+  "jobLevelMaterials": {
+    "TV_CARTON": 2,
+    "WINE_DIVIDERS": 1,
+    "BLUE_EDGING": 1,
+    "POLY_CHIPS": 1,
+    "GOLF_CLUB": 1,
+    "BIKE_BOX": 1,
+    "MATTRESS_BAG_SINGLE": 1,
+    "MATTRESS_BAG_KINGSIZE": 1,
+    "SOFA_COVER_2": 1,
+    "SOFA_COVER_4": 1
+  },
+  "sequence": {
+    "packType": {
+      "id": "4CBB3293-63DC-4030-936D-046C547C621D",
+      "label": "No Packing"
+    },
+    "moveType": {
+      "id": "18AF48F9-F4E7-44B8-B88B-CCF3080CFF8B",
+      "label": "Into Store"
+    },
+    "quoteType": {
+      "id": "2E3BB60A-3395-493A-ADD6-F2EC0E8281FB",
+      "label": "Local Store"
+    },
+    "collectionStops": [
+      {
+        "order": 1,
+        "addressKey": "1"
+      }
+    ],
+    "deliveryStops": [
+      {
+        "order": 1,
+        "addressKey": "3"
+      }
+    ],
+    "mileage": 0
+  },
+  "boxesByType": {
+    "Odds": 0,
+    "China": 0,
+    "Book": 0,
+    "Linen": 2,
+    "Wardrobe": 0
+  },
+  "furnitureVolumeCuFt": 170,
+  "sequenceMaterials": {
+    "singleMattressBags": 0,
+    "doubleMattressBags": 1,
+    "kingMattressBags": 0,
+    "armchairCovers": 2,
+    "sofa2Covers": 0,
+    "sofa3Covers": 0,
+    "sofa4Covers": 0,
+    "picturePacks": 0,
+    "tvCartons": 0,
+    "golfClubCartons": 0,
+    "bikeBoxes": 0,
+    "blueEdging": 0,
+    "polyChips": 0,
+    "wineDividers": 0
+  },
+  "unmappedPackaging": [],
+  "exclusions": "What you need to do before the move\nCustomer to bring all loft effects down to an accessible area prior to crew arrival, unless loft handling has been specifically agreed.\nCustomer to remove/unscrew wall-mounted items, fixtures and fittings prior to crew arrival, unless handyman service has been specifically agreed.\nCustomer to disconnect appliances prior to crew arrival, unless disconnection has been specifically requested and agreed.\nCustomer to uncable IT, TV, audio and media equipment prior to crew arrival.\nCustomer is responsible for arranging parking, permits, suspensions or access permissions unless this has been specifically requested and agreed.\nCustomer is responsible for transporting lithium-ion (Li-ion) batteries and any restricted/prohibited items not accepted for removal.\nConfirm key collection with the estate agent.",
+  "specialInstructions": "Dismantle and reassemble: Lounge: 2 × WARDROBE (2-DOOR)\nCrew Notes\nCheck loading bay on arrival.",
+  "schedule": {
+    "operatingBranch": "Guildford",
+    "deliveryAccess": {
+      "dayNumber": 1,
+      "date": "2027-01-06",
+      "time": "09:00"
+    },
+    "days": [
+      {
+        "dayNumber": 1,
+        "date": "2027-01-06",
+        "dayPart": "Full Day",
+        "methodType": {
+          "id": 5,
+          "label": "Load"
+        },
+        "method": "Load into store",
+        "remarks": "Confirm container allocation",
+        "vans": 1,
+        "staff": 2,
+        "hours": 8,
+        "completionDay": true,
+        "nightsOut": true,
+        "overtimeHours": 0,
+        "operatingBranch": "Guildford",
+        "travelLegs": []
+      }
+    ]
+  },
+  "costing": {
+    "currency": "GBP",
+    "coreCosts": [
+      {
+        "costType": "Vans",
+        "description": "Vans",
+        "proposedBodsCostTypeId": "D1435201-42D9-4218-81EB-B86061A01DF6",
+        "quantity": 1,
+        "unitCostPence": 12000,
+        "totalCostPence": 12000
+      },
+      {
+        "costType": "Crew",
+        "description": "Crew",
+        "proposedBodsCostTypeId": "6388B82D-9AA9-46E0-AEBA-0B570E1B860E",
+        "quantity": 2,
+        "unitCostPence": 20000,
+        "totalCostPence": 40000
+      },
+      {
+        "costType": "Mileage",
+        "description": "Mileage",
+        "proposedBodsCostTypeId": "A356AC76-5A63-43DA-84B6-1872B08AC474",
+        "quantity": 20,
+        "unitCostPence": 120,
+        "totalCostPence": 2400
+      },
+      {
+        "costType": "Cartons",
+        "description": "Cartons",
+        "proposedBodsCostTypeId": "AD6C32A7-E64E-4E54-B173-2930BDC30DB6",
+        "quantity": 2,
+        "unitCostPence": 250,
+        "totalCostPence": 500
+      },
+      {
+        "costType": "Nights Out",
+        "description": "Nights Out",
+        "proposedBodsCostTypeId": "1D6C32A7-E64E-3A51-B173-2930BDC30AF7",
+        "quantity": 2,
+        "unitCostPence": 4000,
+        "totalCostPence": 8000
+      },
+      {
+        "costType": "Consumables",
+        "description": "Consumables",
+        "proposedBodsCostTypeId": "AD6C32A7-E64E-4E54-B173-2930BDC30DB6",
+        "quantity": 1,
+        "unitCostPence": 6000,
+        "totalCostPence": 6000
+      },
+      {
+        "costType": "Admin Fee",
+        "description": "Admin Fee",
+        "proposedBodsCostTypeId": "DEE621CC-E429-4667-A618-B52A24A1BB3E",
+        "quantity": 1,
+        "unitCostPence": 2500,
+        "totalCostPence": 2500
+      }
+    ],
+    "coreCostTotalPence": 71400,
+    "removalPriceBeforeVatPence": 50000,
+    "moveProtect": {
+      "amountBeforeVatPence": 4000,
+      "manualAmount": true,
+      "ratePercent": 8
+    },
+    "cpp": {
+      "ratePercent": 15,
+      "amountBeforeVatPence": 7500,
+      "manualAmount": false
+    },
+    "storageRental": {
+      "containerCount": 2,
+      "weeklyRatePerContainerPence": 1250,
+      "weeklyTotalBeforeVatPence": 2500,
+      "currency": "GBP",
+      "period": "week"
+    },
+    "optionalAddOns": [
+      {
+        "description": "Heavy Lifting Team",
+        "quantity": 1,
+        "unitPricePence": 8500,
+        "netPence": 8500,
+        "vatRatePercent": 20,
+        "vatPence": 1700,
+        "grossPence": 10200,
+        "proposedBodsDefaults": {
+          "itemType": "Domestic",
+          "department": "HHGDS",
+          "costCentre": "Rem"
+        }
+      }
+    ]
+  }
+}
