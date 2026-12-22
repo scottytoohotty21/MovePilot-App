@@ -1,0 +1,30 @@
+[
+  {
+    "schemaVersion": 1,
+    "crmId": "00000000-0000-4000-8000-000000000001",
+    "ref": "DUMMY-ONLY",
+    "bodquoteguid": "00000000-0000-4000-8000-000000000011",
+    "boxesByType": {
+      "Odds": 3,
+      "China": 2,
+      "Book": 4,
+      "Linen": 0,
+      "Wardrobe": 1
+    },
+    "furnitureVolumeCuFt": 60
+  },
+  {
+    "schemaVersion": 1,
+    "crmId": "00000000-0000-4000-8000-000000000001",
+    "ref": "DUMMY-ONLY",
+    "bodquoteguid": "00000000-0000-4000-8000-000000000022",
+    "boxesByType": {
+      "Odds": 0,
+      "China": 0,
+      "Book": 0,
+      "Linen": 2,
+      "Wardrobe": 0
+    },
+    "furnitureVolumeCuFt": 40
+  }
+]
