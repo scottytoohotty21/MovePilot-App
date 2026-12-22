@@ -1,7 +1,7 @@
 const root = new URL('./', self.location.href);
 const url = path => new URL(path, root).href;
 const prefix = 'movepilot-shell:' + root.pathname + ':';
-const version = prefix + 'v3';
+const version = prefix + 'v4';
 const assets = ['','app.js','styles.css','html2pdf.bundle.min.js','offline.js','sharepoint.js','manifest.webmanifest','icon-arrow-192.png','icon-arrow-512.png','Fonts/Inter-Black.woff2','Fonts/Inter-Bold.woff2','Fonts/Inter-Regular.woff2'].map(url);
 const shell = root.href;
 
