@@ -1,6 +1,6 @@
 // REVIEW ONLY – load after app.js when a BODS receiver is ready.
 // Not called by Upload, startup, or any other production path.
-// Reuses the per-sequence box/furniture calculation from PR #16.
+// Full proposed v2 contract: reuses the per-sequence calculation from PR #16.
 // Field names, units, identifiers and authentication are proposed, not an agreed contract.
 
 const BODS_POSTJOB_PATH = "api/MovePilot/postjob";
@@ -14,7 +14,7 @@ function requireBodsWriteGuid(value, label) {
     return id;
 }
 
-function buildBodsPostJobPayload(job, sequenceId) {
+function validateBodsMaterialsWrite(job, sequenceId) {
     if (!job || !Array.isArray(job.sequences) || sequenceId == null || sequenceId === "") {
         throw new Error("Select a BODS job and sequence.");
     }

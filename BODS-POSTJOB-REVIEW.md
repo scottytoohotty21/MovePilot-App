@@ -1,50 +1,46 @@
-# BODS postjob — proposed first write-back contract (test only)
+# BODS full write-back packet — v2 proposal
 
-Peter / Scott — this is the sender for the carton counts + furniture volume agreed on 21 December. The sender source is staged for integration review. It is **not connected to live Upload**.
+Peter / Scott: The first POST sender only covered cartons and furniture. This review branch expands it to the complete survey scope from the 21 December checklist, using current MovePilot records and existing calculations. It has not been connected to live Upload. No real BODS requests were sent.
 
-## Entry points
+## Files and test
 
-- `bods-postjob.js`: `buildBodsPostJobPayload(job, sequenceId)`, `buildBodsPostJobRequest(job, sequenceId)`, `postBodsJob(job, sequenceId, {fetchImpl, signal})`.
-- `app.js`: the already-merged `buildBodsBoxVolumeDraft` calculates the counts per sequence.
-- `bods-postjob-sample.json`: two independent, fabricated requests with different quote GUIDs. The JSON array in the example is **for illustration only** — each object is a separate POST body.
-- `node tests/bods-postjob.test.cjs`: runs against the existing app.js calculation, with simulated HTTP success/failure and zero network requests.
+- `bods-full-payload.js` — complete draft mapper, `buildBodsFullPostJobDraft(job, sequenceId)`; returns payload + review warnings. `buildBodsPostJobPayload(job, sequenceId)` enforces guards before POST.
+- `bods-postjob.js` — existing transport, `postBodsJob(job, sequenceId, {fetchImpl, signal})`; combines `BODS_API_BASE_URL + "api/MovePilot/postjob"` and JSON-encodes the **full v2** object.
+- `bods-postjob-sample.json` — both fictional sequence payloads plus review warnings (wrapper for inspection only).
+- `bods-full-postjob-sequence-1.json` / `bods-full-postjob-sequence-2.json` — exact proposed request bodies (fictional, not authorised BODS records).
+- `node tests/bods-postjob.test.cjs` — original carton validation and new full-packet mapping tests, mock HTTP success and failure. No network, no actual customer records, no writes to local job data.
 
-## Proposed transport
+Load app.js, then bods-full-payload.js and bods-postjob.js when developing against a test receiver. They are **not** included in the production index or called by live Upload, deliberately.
 
-```http
-POST /bodsapiweb/api/MovePilot/postjob
-Content-Type: application/json
-Accept: application/json
-```
+## Proposed contract
 
-The URL is constructed from the existing `BODS_API_BASE_URL + "api/MovePilot/postjob"`. The data goes in the body, not the URL query string. One request updates one BODS quote/sequence.
+`POST /bodsapiweb/api/MovePilot/postjob` with `Content-Type: application/json`; one object per quote/sequence, no query-string data. Receiver should validate the caller's authority on both record identifiers. This is a proposal, not an agreed live BODS schema. All money expressed as integer GBP **pence**, volume as cubic feet, carry distance separately in metres and sequence mileage in whole miles.
 
-```json
-{
-  "schemaVersion": 1,
-  "crmId": "00000000-0000-4000-8000-000000000001",
-  "ref": "DUMMY-ONLY",
-  "bodquoteguid": "00000000-0000-4000-8000-000000000011",
-  "boxesByType": {
-    "Odds": 3,
-    "China": 2,
-    "Book": 4,
-    "Linen": 0,
-    "Wardrobe": 1
-  },
-  "furnitureVolumeCuFt": 60
-}
-```
+| JSON path | Actual MovePilot data / proposed receiving behavior |
+|---|---|
+| schemaVersion, crmId, ref, bodquoteguid | v2; BODS enquiry GUID and existing BODS quote GUID, ref informative. Need Peter to return quote GUIDs on import or agree explicit creation. Local sequence ID not a BODS GUID. |
+| customer | Salutation/rank as entered, first name, surname, homePhone, mobilePhone, email. Collection form fields take priority over the older customer object; intentional blanks are not backfilled. No separate rank field verified. |
+| addresses.collection, addresses.delivery | Address lines 1–4, town separately, county, postcode, country. Line 2 uses editable road, legacy line2 fallback only if absent. Customer email is not a separate delivery contact. A delivery phone matching a customer phone is flagged as possibly imported fallback; do not guess. |
+| addresses.*.access | Property/building type, vehicle access, floors, stairs, lift, distanceMetres and distanceText e.g. 20 Metres, parking/instructions. These are the existing risk/access fields; no separate Risk Assessment form or BODS field has been verified. |
+| addresses.additionalAddresses | Sequence-linked extra collection/delivery, store and depot addresses with contact details if recorded; addressKey is a local correlation key ONLY. Peter must agree how to map existing/new BODS address rows. |
+| sequence | packType, moveType, quoteType ID + label from app's BODS lookups; collectionStops, deliveryStops in order, mileage (whole road miles). These are distinct from costed/travel-leg mileage. |
+| boxesByType, furnitureVolumeCuFt | AP→Odds, C/G→China, Book, Linen, Wardrobe; BODS calculates box volume and adds furniture volume. No combined volume and no room-by-room furniture inventory. |
+| sequenceMaterials, jobLevelMaterials, unmappedPackaging | Picture pack; mattress bags and sofa covers from inventory; job-level extras keyed by existing material codes incl TV carton, bike box, wine dividers, edging, chips, golf club. Job-level material counts are not multiplied by sequences. Receiver must process job-level fields once/idempotently or require allocation. PBO/MFO/unknown packaging listed by type/count/volume for explicit mapping, not silently added to furniture. |
+| exclusions | One grouped Excluded Items line, then What you need to do before the move with individual responsibility lines (standard, custom and automatic). Plain newline-separated text, BODS can render bullets. No quote-preview temporary edits persisted. |
+| specialInstructions, quoteNotes | Dismantle/reassemble, export wrapping, crating, disconnection, included item notes and Crew Notes with headings; separately stored quote notes when present. Job-level crew/customer notes appear in sequence previews; Peter to confirm enquiry vs sequence write location, avoid duplication. |
+| schedule | Operating branch; grouped day number/date, method type lookup ID where known, method/remarks, day part, vans/staff/hours, completion-day flag, nights out and overtime. Delivery access day/date/time separate; travel legs with stop references, miles, road type, minutes (confirm detailed route required). |
+| costing.coreCosts, coreCostTotalPence | Existing cost lines with label, quantity, unit cost, line total; proposed BODS cost-type IDs when present from app lookup. Overtime/custom need confirmation. Vans, crew, mileage, consumables, cartons including picture packs, export wrap, nights out, overtime, crates and admin fees. Costing uses existing linked calculations on clone; no new core ledger for an uncosted survey. |
+| costing.removalPriceBeforeVatPence | Saved removal price excluding VAT. Not a margin recommendation; availability and competitor data are not sent. |
+| costing.moveProtect, costing.cpp | Adjustable rate and/or amount before VAT, defaults 12%/15%, manual override retained. No inferred acceptance, no automatic policy cap assumed. |
+| costing.storageRental | Into Store only, selected container count, weekly rate per container and total before VAT. Modern BODS Into Store choice recognised in draft; live storage UI retains its legacy trigger and needs separate check. Storage remains separate from removal. |
+| costing.optionalAddOns | Description, quantity 1, net, VAT %, VAT amount and gross; proposed Domestic/HHGDS/Rem defaults. Late Key Waiver / Settling In included when saved as priced add-ons; no separate preset fields verified. Existing nonstandard legacy VAT or unpriced items flagged. |
 
-These are proposed key names, not a confirmed BODS contract. All five quantities are integer counts. BODS calculates carton volume using 4/4/2/5/10 cu ft (subject to confirmation) and adds furniture volume. Example A: 38 cu ft of cartons + 60 cu ft of furniture = 98 cu ft; example B: 10 cu ft of cartons + 40 cu ft of furniture = 50 cu ft. **No combined total or itemised furniture inventory is sent.** Inventory PDF/photos continue to go to SharePoint using the current workflow. Other contact/address/schedule/price fields are outside this first packet.
+### Receiver decisions before live sending
 
-## Before connecting the live sender
+- Confirm GUIDs, exact names/types, units, lookup IDs, add-on/insurance/cost type codes, VAT handling and missing-field behavior; omitted blank values mean **do not write/clear** in this proposal. Explicit zero numeric values are preserved when recorded; zero carton counts are intentional counts in a nonempty sequence, not delete commands. Never apply a default or null for omitted fields. Empty lists are review data and should not delete existing rows until replacement semantics are agreed.
+- Customer/core addresses and job-level materials may be repeated for each sequence: upsert by enquiry; schedule, costs, inventory summary and quote text by quote GUID. Local addressKey is only for relating stops within the packet, not a persistent BODS address identifier. A second sequence must not overwrite first sequence data.
+- Picture packs have a local cost but no confirmed BODS materials code; PBO/MFO/other packaging, job-level extras and volume overrides need mapping. The full sample includes such items to illustrate scope and carries explicit warnings. Strict POST blocks all unresolved material warnings and incomplete IDs. Do not silently omit unsupported items.
+- Confirm signed-in authentication, authority for the record, CORS including JSON POST/OPTIONS, and response body identifying affected records and fields. HTTP 2xx alone is not proof BODS updated the intended row. No auto retry, no local uploaded flag set.
+- Do not send the entire inventory, photos, signature or PDF in the JSON. SharePoint workflow stays unchanged. No personal or real job data has been used in these example files.
 
-1. Confirm the exact request schema, numeric units, carton code/field names and validation.
-2. Confirm whether quote rows already exist in BODS and what GUID identifies each sequence. The local `bodquoteguid` field is currently empty for newly created sequences; getjobs does not yet populate it. BODS must supply a valid quote GUID or agree an explicit create-and-return-ID flow. Do not use the local timestamp sequence ID or reference as a record key. The sender blocks missing/conflicting or duplicated GUIDs.
-3. Confirm authentication/authorisation for the signed-in surveyor, origin/CORS for the JSON POST and OPTIONS preflight, and permitted records. The explicit fetch adapter is deliberately not wired to live Upload; the current code sends no credentials by default. Do not trust a client-supplied email or GUID alone.
-4. Confirm treatment of PBO/MFO, picture packs, non-standard carton volumes, and job-level materials; the draft refuses to send when the existing calculation reports unmapped entries or warning conditions. Empty sequences also block pending clear/zero rules; explicit zeros inside a nonempty sequence are proposed counts, not delete commands.
-5. Confirm the success response including affected enquiry/quote GUID and accepted fields, error responses, and idempotency/retry semantics. HTTP 2xx alone is not proof of a BODS record update. The sender never changes the local uploaded flag or auto-retries (even after a timeout).
-6. Then test with two dummy quote rows and changing only the second. Verify the first row is untouched, volumes agree, no personal data is used, and the BODS and SharePoint stages report success independently.
-
-No live endpoint has been called. No production button is connected to the POST sender.
+Once Peter agrees the contract, test an imported dummy enquiry with two quote GUIDs. Confirm address/customer edits, separate sequence boxes+furniture, schedule, quote and storage fields, optional charges, and change only sequence 2; verify sequence 1 unchanged. Only then connect live Upload.
