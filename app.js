@@ -2888,7 +2888,7 @@ function getInventoryDeliveryOptions() {
 
         return {
             id: deliveryId,
-            label: prop ? getPropertyDisplayText(prop.id) : 'Unknown Address'
+            label: prop ? getSurveyStopDisplayText(prop.id) : 'Unknown Address'
         };
     });
 }
@@ -2921,7 +2921,7 @@ function renderInventoryDeliveryDropdown() {
     dropdown.innerHTML = deliveryOptions.map(function(option, idx) {
         const selected = String(option.id) === String(selectedDeliveryId) ? 'selected' : '';
         const label = (idx + 1) + '. ' + option.label;
-        return '<option value="' + option.id + '" ' + selected + '>' + label + '</option>';
+        return '<option value="' + option.id + '" ' + selected + '>' + escapeHtml(label) + '</option>';
     }).join('');
 }
 
@@ -3489,6 +3489,7 @@ function buildCalculatorFeedForSequence(sequenceId) {
     const rawItems = getRawInventoryItemsForSequence(sequenceId);
 
     let furnitureVol = 0;
+    let picturePacks = 0;
     let disconnectApplianceCount = 0;
     let cratingItems = 0;
     let exportWrapVol = 0;
@@ -3523,6 +3524,8 @@ function buildCalculatorFeedForSequence(sequenceId) {
         const entryQty = Number(entry.qty || 0);
         const unitVolume = Number(entry.unitVolume || 0);
         const totalVolume = Number(entry.totalVolume || 0);
+
+        if (itemName === "PICTURE PACK") picturePacks += entryQty;
 
         if (itemName === "AP BOX") {
             qty.ap += entryQty;
@@ -3643,6 +3646,7 @@ function buildCalculatorFeedForSequence(sequenceId) {
         packOption: getSequencePackOptionForCalculator(sequence),
         furnitureVol: Math.round(furnitureVol * 100) / 100,
         qty: qty,
+        picturePacks: picturePacks,
         disconnectApplianceCount: disconnectApplianceCount,
         cratingItems: cratingItems,
         exportWrapVol: Math.round(exportWrapVol * 100) / 100,
@@ -5389,11 +5393,11 @@ document.getElementById('seq-switcher').innerHTML = currentJob.sequences.map((s,
                 </div>
                 <div class="space-y-6 pt-4 border-t border-slate-200">
                     <div><label class="mini-label !text-blue-500 font-black">Collection Points</label>
-                        ${seq.collections.map((cId, i) => `<div class="flex gap-2 mb-2"><select ${status} onchange="updateStop('collections', ${i}, this.value)" class="input-field bg-blue-50">${currentJob.properties.map(p => `<option value="${p.id}" ${cId==p.id?'selected':''}>${getPropertyDisplayText(p.id)}</option>`).join('')}</select>${i>0&&!isSaved?`<button onclick="removeStop('collections',${i})" class="px-2 text-red-500">×</button>`:''}</div>`).join('')}
+                        ${seq.collections.map((cId, i) => `<div class="flex gap-2 mb-2"><select ${status} onchange="updateStop('collections', ${i}, this.value)" class="input-field bg-blue-50">${currentJob.properties.map(p => `<option value="${p.id}" ${cId==p.id?'selected':''}>${escapeHtml(getSurveyStopDisplayText(p.id))}</option>`).join('')}</select>${i>0&&!isSaved?`<button onclick="removeStop('collections',${i})" class="px-2 text-red-500">×</button>`:''}</div>`).join('')}
                         ${!isSaved ? `<button onclick="addStop('collections')" class="add-stop-btn">+ Add Collection Stop</button>` : ''}
                     </div>
                     <div><label class="mini-label !text-green-600 font-black">Delivery Points</label>
-                        ${seq.deliveries.map((dId, i) => `<div class="flex gap-2 mb-2"><select ${status} onchange="updateStop('deliveries', ${i}, this.value)" class="input-field bg-green-50">${currentJob.properties.map(p => `<option value="${p.id}" ${dId==p.id?'selected':''}>${getPropertyDisplayText(p.id)}</option>`).join('')}</select>${i>0&&!isSaved?`<button onclick="removeStop('deliveries',${i})" class="px-2 text-red-500">×</button>`:''}</div>`).join('')}
+                        ${seq.deliveries.map((dId, i) => `<div class="flex gap-2 mb-2"><select ${status} onchange="updateStop('deliveries', ${i}, this.value)" class="input-field bg-green-50">${currentJob.properties.map(p => `<option value="${p.id}" ${dId==p.id?'selected':''}>${escapeHtml(getSurveyStopDisplayText(p.id))}</option>`).join('')}</select>${i>0&&!isSaved?`<button onclick="removeStop('deliveries',${i})" class="px-2 text-red-500">×</button>`:''}</div>`).join('')}
                         ${!isSaved ? `<button onclick="addStop('deliveries')" class="add-stop-btn">+ Add Delivery Stop</button>` : ''}
                     </div>
                 </div>`;
@@ -9062,6 +9066,24 @@ function updateInventoryDisplay(logText = "No items added") {
         totalVolBox.innerText = totalVolume;
     }
 }
+// Presentation only: Sequence and Inventory stops retain their existing property IDs.
+// Use the same locally editable Address 2 field shown on the Addresses tab.
+function getSurveyStopDisplayText(propertyId) {
+    const prop = getPropertyById(propertyId);
+    if (!prop) return "Unknown Address";
+
+    const line1 = String(prop.line1 ?? "").trim();
+    // Only fall back to the original imported line2 when road is absent,
+    // never when a surveyor has intentionally cleared the road field.
+    const line2 = String(prop.road ?? prop.line2 ?? "").trim();
+    if (line1 && line2 && line1.toLowerCase() !== line2.toLowerCase()) {
+        const number = /^\d+[a-z]?(?:\s*[-/]\s*\d+[a-z]?)?$/i.test(line1);
+        return line1 + (number ? " " : ", ") + line2;
+    }
+    return line1 || line2 || String(prop.line3 || "").trim() ||
+        String(prop.town || "").trim() || String(prop.label || "").trim() || "Unknown Address";
+}
+
 function getPropertyDisplayText(propertyId) {
     if (!currentJob || !Array.isArray(currentJob.properties)) return "Unknown Address";
 
@@ -16109,17 +16131,23 @@ function calcQuoteScheduleTotals(sequenceId) {
 }, { vans: 0, crew: 0, nightsOut: 0, overtime: 0 });
 }
 
-function buildDefaultQuotePricingLines(sequenceId) {
-    const feed = getQuoteSequenceFeed(sequenceId);
-    const scheduleTotals = calcQuoteScheduleTotals(sequenceId);
-
-    const cartonQty = feed
+// Picture packs share the carton costing rate, but not carton volume or packing-time calculations.
+function getQuoteCostedCartonQuantity(feed) {
+    return feed
         ? Number(feed.qty.ap || 0) +
           Number(feed.qty.cg || 0) +
           Number(feed.qty.books || 0) +
           Number(feed.qty.linen || 0) +
-          Number(feed.qty.wr || 0)
+          Number(feed.qty.wr || 0) +
+          Number(feed.picturePacks || 0)
         : 0;
+}
+
+function buildDefaultQuotePricingLines(sequenceId) {
+    const feed = getQuoteSequenceFeed(sequenceId);
+    const scheduleTotals = calcQuoteScheduleTotals(sequenceId);
+
+    const cartonQty = getQuoteCostedCartonQuantity(feed);
 
     const exportWrapQty = feed
         ? Number(
@@ -16316,13 +16344,7 @@ function syncQuotePricingFromSchedule(sequenceId) {
     const scheduleTotals = calcQuoteScheduleTotals(sequenceId);
     const feed = getQuoteSequenceFeed(sequenceId);
 
-    const cartonQty = feed
-        ? Number(feed.qty.ap || 0) +
-          Number(feed.qty.cg || 0) +
-          Number(feed.qty.books || 0) +
-          Number(feed.qty.linen || 0) +
-          Number(feed.qty.wr || 0)
-        : 0;
+    const cartonQty = getQuoteCostedCartonQuantity(feed);
 
     const exportWrapQty = feed
         ? Number(
@@ -16814,9 +16836,7 @@ function buildQuoteScopeSnapshot(sequenceId) {
         }
     });
 
-    const cartonsTotal = feed
-        ? Number(feed.qty.ap || 0) + Number(feed.qty.cg || 0) + Number(feed.qty.books || 0) + Number(feed.qty.linen || 0) + Number(feed.qty.wr || 0)
-        : 0;
+    const cartonsTotal = getQuoteCostedCartonQuantity(feed);
 
     return {
         moveType: seq.moveType || "Not set",
@@ -16871,7 +16891,7 @@ function renderQuotePricingContext(sequenceId) {
             <div class="listed-stat-card">
                 <div class="listed-stat-label">Cartons Total</div>
                 <div class="listed-stat-value">${snap.cartonsTotal}</div>
-                <div class="listed-stat-sub">All carton types</div>
+                <div class="listed-stat-sub">Includes picture packs</div>
             </div>
 
             <div class="listed-stat-card col-span-2">
