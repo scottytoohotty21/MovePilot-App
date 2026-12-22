@@ -1,6 +1,6 @@
 # BODS postjob — proposed first write-back contract (test only)
 
-Peter / Scott — this is the sender for the carton counts + furniture volume agreed on 21 December. It is a **review branch**, not a deployed integration.
+Peter / Scott — this is the sender for the carton counts + furniture volume agreed on 21 December. The sender source is staged for integration review. It is **not connected to live Upload**.
 
 ## Entry points
 
@@ -47,4 +47,4 @@ These are proposed key names, not a confirmed BODS contract. All five quantities
 5. Confirm the success response including affected enquiry/quote GUID and accepted fields, error responses, and idempotency/retry semantics. HTTP 2xx alone is not proof of a BODS record update. The sender never changes the local uploaded flag or auto-retries (even after a timeout).
 6. Then test with two dummy quote rows and changing only the second. Verify the first row is untouched, volumes agree, no personal data is used, and the BODS and SharePoint stages report success independently.
 
-No live endpoint has been called, no production button is changed, and no code has been merged into main.
+No live endpoint has been called. No production button is connected to the POST sender.
