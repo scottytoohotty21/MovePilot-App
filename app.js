@@ -406,6 +406,62 @@ const DEFAULT_ROOMS = [
     "TV Room",
     "Office"
 ];
+// Suggested inventory filter only: never changes the survey's real floor or room.
+const INVENTORY_ROOM_CATEGORIES = Object.freeze({
+    "lounge": "Downstairs",
+    "dining room": "Downstairs",
+    "kitchen": "Kitchen",
+    "utility room": "Kitchen",
+    "study": "Downstairs",
+    "hallway": "Downstairs",
+    "loft": "Upstairs",
+    "main bedroom": "Upstairs",
+    "bedroom 2": "Upstairs",
+    "bedroom 3": "Upstairs",
+    "bedroom 4": "Upstairs",
+    "bedroom 5": "Upstairs",
+    "bathroom": "Upstairs",
+    "2nd collection address": "Full List",
+    "dressing room": "Upstairs",
+    "garden": "Outside",
+    "garage": "Outside",
+    "shed": "Outside",
+    "conservatory": "Downstairs",
+    "landing": "Upstairs",
+    "eaves cupboards": "Upstairs",
+    "understairs cupboard": "Downstairs",
+    "playroom": "Downstairs",
+    "snug": "Downstairs",
+    "tv room": "Downstairs",
+    "office": "Downstairs"
+});
+
+function getSuggestedInventoryCategory(roomName) {
+    const name = String(roomName || "").trim().toLowerCase().replace(/\s+/g, " ");
+    if (Object.prototype.hasOwnProperty.call(INVENTORY_ROOM_CATEGORIES, name)) {
+        return INVENTORY_ROOM_CATEGORIES[name];
+    }
+
+    // Recognisable custom rooms, including extra numbered bedrooms and ensuites.
+    const baseName = name.replace(/\s+\d+$/, "");
+    if (/^(?:(?:master|main|guest|spare|double|single) )?bedroom$/.test(baseName) ||
+        /^en[\s-]?suite(?: bathroom)?$/.test(baseName)) {
+        return "Upstairs";
+    }
+    if (Object.prototype.hasOwnProperty.call(INVENTORY_ROOM_CATEGORIES, baseName)) {
+        return INVENTORY_ROOM_CATEGORIES[baseName];
+    }
+    return "Full List";
+}
+
+function applyInventoryRoomCategory(roomName) {
+    // Clear a previous room's search so the suggested category is actually visible.
+    inventorySearchText = "";
+    const search = document.getElementById("inventory-search-input");
+    if (search) search.value = "";
+    setInventoryCategory(getSuggestedInventoryCategory(roomName));
+}
+
 // --- APP SETTINGS / DISPLAY CONVERSIONS ---
 const MOVEPILOT_APP_SETTINGS_KEY = "movepilot_app_settings_v1";
 const CUFT_PER_CBM = 35.314;
@@ -2270,8 +2326,10 @@ if (!Array.isArray(currentJob.inventory.items)) currentJob.inventory.items = [];
 
 currentItemVolume = 0;
 totalVolume = 0;
-currentInventoryCategory = "Full List";
+currentInventoryCategory = getSuggestedInventoryCategory(currentJob.inventory.activeRoomName || "Hallway");
 inventorySearchText = "";
+const inventorySearchInput = document.getElementById("inventory-search-input");
+if (inventorySearchInput) inventorySearchInput.value = "";
 inventoryReturnContext = null;
 lastAddedItemName = null;
 lastAddedRawEntryId = null;
@@ -3856,9 +3914,11 @@ function handleRoomChange(value) {
         return;
     }
 
+    const roomChanged = (currentJob.inventory.activeRoomName || "Hallway") !== value;
     currentJob.inventory.activeSequenceId = activeSeqId || null;
     currentJob.inventory.activeRoomName = value;
     resetInventorySelectionForContextChange();
+    if (roomChanged) applyInventoryRoomCategory(value);
 
     commitInventoryContextChange();
 }
@@ -3970,33 +4030,42 @@ function getInventoryButtonOrderKey(category) {
     return `movepilot_inventory_button_order_${category || "Full List"}`;
 }
 
+// Custom buttons are identified by their saved ID, not their display name.
+// Keep existing standard item keys and per-category saved orders compatible.
+function getCustomInventoryButtonKey(id) {
+    return "custom:" + String(id);
+}
+
+function getInventoryButtonCatalog(category) {
+    const custom = getCustomInventoryItems().filter(item => item && item.id != null)
+        .map(item => ({key:getCustomInventoryButtonKey(item.id),name:String(item.name || "").trim(),
+            customId:String(item.id),volume:item.volume}));
+    const standard = (inventoryCategories[category] || []).map(name => ({key:name,name}));
+    return custom.concat(standard);
+}
+
 function getOrderedInventoryButtons(category) {
-    const defaultItems = inventoryCategories[category] || [];
+    const defaultItems = getInventoryButtonCatalog(category).map(item => item.key);
     const storageKey = getInventoryButtonOrderKey(category);
-
     let savedOrder = [];
-
     try {
         savedOrder = JSON.parse(localStorage.getItem(storageKey) || "[]");
     } catch (err) {
         savedOrder = [];
     }
+    if (!Array.isArray(savedOrder) || !savedOrder.length) return defaultItems;
 
-    if (!Array.isArray(savedOrder) || !savedOrder.length) {
-        return defaultItems.slice();
+    const valid = new Set(defaultItems);
+    const savedStillValid = [...new Set(savedOrder.filter(key => valid.has(key)))];
+    const remaining = defaultItems.filter(key => !savedStillValid.includes(key));
+
+    // Older saved orders contained only standard names. Before the first new
+    // sort/reorder, preserve their visual layout (custom buttons at the front).
+    if (!savedOrder.some(key => typeof key === "string" && key.startsWith("custom:"))) {
+        return remaining.filter(key=>key.startsWith("custom:"))
+            .concat(savedStillValid, remaining.filter(key=>!key.startsWith("custom:")));
     }
-
-    const defaultSet = new Set(defaultItems);
-
-    const savedStillValid = savedOrder.filter(function(itemName) {
-        return defaultSet.has(itemName);
-    });
-
-    const newDefaultItems = defaultItems.filter(function(itemName) {
-        return !savedStillValid.includes(itemName);
-    });
-
-    return savedStillValid.concat(newDefaultItems);
+    return savedStillValid.concat(remaining);
 }
 
 function saveInventoryButtonOrder(category, orderedItems) {
@@ -4068,15 +4137,12 @@ async function sortInventoryButtonsByMostUsed() {
 
     if (!confirmed) return;
 
+    const names = new Map(getInventoryButtonCatalog(category).map(item=>[item.key,item.name]));
     orderedItems.sort(function(a, b) {
         const usageA = Number(usageMap[a] || 0);
         const usageB = Number(usageMap[b] || 0);
-
-        if (usageB !== usageA) {
-            return usageB - usageA;
-        }
-
-        return a.localeCompare(b);
+        if (usageB !== usageA) return usageB - usageA;
+        return (names.get(a)||a).localeCompare(names.get(b)||b);
     });
 
     saveInventoryButtonOrder(category, orderedItems);
@@ -4168,106 +4234,59 @@ async function resetInventoryButtonOrder() {
 }
 
 function renderInventoryButtons() {
-    const grid = document.getElementById('inventory-button-grid');
-    const countEl = document.getElementById('inventory-search-count');
+    const grid = document.getElementById("inventory-button-grid");
+    const countEl = document.getElementById("inventory-search-count");
     if (!grid) return;
 
-    const itemsToShow = getOrderedInventoryButtons(currentInventoryCategory);
+    const category = currentInventoryCategory || "Full List";
+    // Keep the category pills in sync for both automatic and manual switches.
+    document.querySelectorAll('.inv-room-btn').forEach(function(button) {
+        const active = button.textContent.trim() === category;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+    });
+    const catalog = new Map(getInventoryButtonCatalog(category).map(item=>[item.key,item]));
+    const itemsToShow = getOrderedInventoryButtons(category).map(key=>catalog.get(key)).filter(Boolean);
     const search = (inventorySearchText || "").trim().toLowerCase();
-
-    const filteredItems = !search
-        ? itemsToShow
-        : itemsToShow.filter(function(itemName) {
-            return itemName.toLowerCase().includes(search);
-        });
-
-    const customInventoryItems = getCustomInventoryItems();
-
-    const filteredCustomItems = !search
-        ? customInventoryItems
-        : customInventoryItems.filter(function(item) {
-            return String(item.name || "").toLowerCase().includes(search);
-        });
+    const filteredItems = !search ? itemsToShow : itemsToShow.filter(item=>item.name.toLowerCase().includes(search));
 
     if (countEl) {
-        const totalButtonCount = itemsToShow.length + customInventoryItems.length;
-        const filteredButtonCount = filteredItems.length + filteredCustomItems.length;
-
-        if (!search) {
-            countEl.innerText = `Showing all items (${totalButtonCount})`;
-        } else {
-            countEl.innerText = `Showing ${filteredButtonCount} of ${totalButtonCount} items`;
-        }
+        countEl.innerText = !search
+            ? "Showing all items (" + itemsToShow.length + ")"
+            : "Showing " + filteredItems.length + " of " + itemsToShow.length + " items";
     }
-
-    if (!filteredItems.length && !filteredCustomItems.length) {
-        grid.innerHTML = `
-            <div class="col-span-4 bg-slate-50 border border-slate-200 rounded-xl p-4 text-center text-[10px] font-black uppercase text-slate-400">
-                No matching items
-            </div>
-        `;
+    if (!filteredItems.length) {
+        grid.innerHTML = `<div class="col-span-4 bg-slate-50 border border-slate-200 rounded-xl p-4 text-center text-[10px] font-black uppercase text-slate-400">No matching items</div>`;
         return;
     }
 
-
-    const itemButtonsHtml = filteredItems.map(function(itemName) {
-        const safeItemName = itemName.replace(/'/g, "\\'");
-
+    grid.innerHTML = filteredItems.map(function(item) {
+        // Use escaped JSON string literals so names and IDs cannot affect markup.
+        const safeKey = escapeHtml(JSON.stringify(item.key));
+        const safeName = escapeHtml(item.name);
+        const custom = item.customId !== undefined;
+        const title = custom ? ' title="Custom item · ' + escapeHtml(String(item.volume || 0)) + ' cuft"' : "";
         if (!inventoryButtonReorderMode) {
-            return `<button class="item-btn inventory-furniture-btn" onclick="handleInventoryButtonClick('${safeItemName}')">${itemName}</button>`;
+            const handler = custom
+                ? "addSavedCustomInventoryItem(" + escapeHtml(JSON.stringify(item.customId)) + ")"
+                : "handleInventoryButtonClick(" + safeKey + ")";
+            return `<button class="item-btn inventory-furniture-btn" onclick="${handler}"${title}>${safeName}</button>`;
         }
-
         return `
-            <div class="item-btn inventory-furniture-btn flex flex-col gap-1" style="height:auto; min-height:74px;">
-                <div>${itemName}</div>
+            <div class="item-btn inventory-furniture-btn flex flex-col gap-1" style="height:auto; min-height:74px;"${title}>
+                <div>${safeName}</div>
                 <div class="flex gap-1 justify-center">
-                    <button
-                        class="inv-tool-btn"
-                        style="min-height:26px; padding:4px 8px;"
-                        onclick="moveInventoryButton('${safeItemName}', -1)"
-                        type="button"
-                    >
-                        ↑
-                    </button>
-                    <button
-                        class="inv-tool-btn"
-                        style="min-height:26px; padding:4px 8px;"
-                        onclick="moveInventoryButton('${safeItemName}', 1)"
-                        type="button"
-                    >
-                        ↓
-                    </button>
+                    <button class="inv-tool-btn" style="min-height:26px; padding:4px 8px;" onclick="moveInventoryButton(${safeKey}, -1)" type="button" aria-label="Move ${safeName} up">↑</button>
+                    <button class="inv-tool-btn" style="min-height:26px; padding:4px 8px;" onclick="moveInventoryButton(${safeKey}, 1)" type="button" aria-label="Move ${safeName} down">↓</button>
                 </div>
-            </div>
-        `;
-    }).join('');
-
-    const customButtonsHtml = filteredCustomItems.map(function(item) {
-        const safeCustomId = String(item.id || "").replace(/'/g, "\\'");
-        const safeName = escapeHtml(String(item.name || "").trim());
-        const safeVolume = escapeHtml(String(item.volume || 0));
-
-        return `
-            <button
-                class="item-btn inventory-furniture-btn"
-                onclick="addSavedCustomInventoryItem('${safeCustomId}')"
-                title="Custom item · ${safeVolume} cuft"
-            >
-                ${safeName}
-            </button>
-        `;
-    }).join('');
-
-    grid.innerHTML = customButtonsHtml + itemButtonsHtml;
+            </div>`;
+    }).join("");
     updateInventoryReorderHeaderButton();
 }
 
 function setInventoryCategory(category, btn) {
-    currentInventoryCategory = category;
-
-    document.querySelectorAll('.inv-room-btn').forEach(b => b.classList.remove('active'));
-    if (btn) btn.classList.add('active');
-
+    currentInventoryCategory = Object.prototype.hasOwnProperty.call(inventoryCategories, category)
+        ? category : "Full List";
     renderInventoryButtons();
 }
 
@@ -4442,18 +4461,20 @@ function saveSimpleInputModal() {
 
         setModalErrorText("simple-input-error-text", "");
 
-        const alreadyExists = getRoomOptions().some(function(room) {
+        const existingRoom = getRoomOptions().find(function(room) {
             return room.toLowerCase() === rawValue.toLowerCase();
         });
-
-        if (!alreadyExists) {
-            currentJob.inventory.customRooms.push(rawValue);
+        const chosenRoom = existingRoom || rawValue;
+        if (!existingRoom) {
+            currentJob.inventory.customRooms.push(chosenRoom);
         }
 
+        const roomChanged = (currentJob.inventory.activeRoomName || "Hallway") !== chosenRoom;
         currentJob.inventory.activeSequenceId = activeSeqId || null;
-        currentJob.inventory.activeRoomName = rawValue;
+        currentJob.inventory.activeRoomName = chosenRoom;
         renderInventoryRoomDropdown();
         resetInventorySelectionForContextChange();
+        if (roomChanged) applyInventoryRoomCategory(chosenRoom);
         commitInventoryContextChange();
         closeSimpleInputModal();
         return;
@@ -6947,7 +6968,7 @@ function addSavedCustomInventoryItem(customItemId) {
     nameInput.value = String(item.name || "").trim();
     volumeInput.value = Number(item.volume || 0);
 
-    saveMiscModal();
+    if (saveMiscModal()) recordInventoryButtonUse(getCustomInventoryButtonKey(item.id));
 }
 function openDeleteCustomInventoryItemModal() {
     closeAllMovePilotModals("custom-item-delete-overlay");
@@ -7253,6 +7274,7 @@ function saveMiscModal() {
     if (qtyInput) qtyInput.value = 1;
 
     closeMiscModal();
+    return true;
 }
 function addInventoryNote() {
     const rawEntry = getLastRawInventoryEntry();
