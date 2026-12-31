@@ -2736,6 +2736,22 @@ if (!confirmed) return;
 // -----------------------------------------------------------------------------
 // Address tab
 // -----------------------------------------------------------------------------
+// Preview the carry-distance fields from the proposed BODS address access object.
+// The receiver still needs to map distanceText to the BODS Access field.
+function buildBodsAddressDistanceDraft(prop) {
+    const raw = prop?.distance;
+    if (raw === "" || raw == null || !["number", "string"].includes(typeof raw)) return {};
+    const distance = Number(raw);
+    if (!Number.isFinite(distance) || distance < 0) return {};
+    return { distanceMetres: distance, distanceText: distance + " Metres" };
+}
+
+function refreshAddressDistancePreview() {
+    const prop = currentJob?.properties.find(p => p.id === activePropId);
+    const preview = document.getElementById("address-distance-preview");
+    if (preview) preview.textContent = JSON.stringify(buildBodsAddressDistanceDraft(prop), null, 2);
+}
+
 function renderAddressUI() {
          const prop = currentJob.properties.find(p => p.id === activePropId);
 const isSaved = prop.isSaved;
@@ -2882,7 +2898,8 @@ ${(prop.salutation === "Other" || (prop.salutation && !SALUTATIONS.includes(prop
                     <div class="col-3"><label class="mini-label">Floor</label><input type="text" ${status} oninput="updatePropData('floor', this.value)" class="input-field" value="${prop.floor || ''}"></div>
                     <div class="col-3"><label class="mini-label">Stairs</label><input type="text" ${status} oninput="updatePropData('stairs', this.value)" class="input-field" value="${prop.stairs || ''}"></div>
                     <div class="col-3"><label class="mini-label">Lift</label><input type="text" ${status} oninput="updatePropData('lift', this.value)" class="input-field" value="${prop.lift || ''}"></div>
-                    <div class="col-3"><label class="mini-label">Dist (m)</label><input type="number" ${status} oninput="updatePropData('distance', this.value)" class="input-field" value="${prop.distance || ''}"></div>
+                    <div class="col-3"><label class="mini-label" for="address-distance">Distance (In Metres)</label><input id="address-distance" type="number" min="0" step="any" ${status} oninput="updatePropData('distance', this.value); refreshAddressDistancePreview()" class="input-field" value="${escapeHtml(String(prop.distance ?? ''))}"></div>
+                    <div class="col-12"><details><summary class="mini-label">Preview distance in draft BODS JSON</summary><pre id="address-distance-preview" aria-live="polite">${escapeHtml(JSON.stringify(buildBodsAddressDistanceDraft(prop), null, 2))}</pre></details></div>
                     <div class="col-12"><label class="mini-label">Parking & Instructions</label><textarea ${status} oninput="updatePropData('parking', this.value)" class="input-field h-20">${prop.parking || ''}</textarea></div>
                 ${renderAddressAccessPhotosPanel(prop, isSaved)}
                 ${!isCollectionAddress ? `
