@@ -18194,7 +18194,11 @@ function isScheduleAutoMode() {
     return getScheduleMode() === "auto";
 }
 
+// Pilot: allow existing Auto plans to remain intact, but don't start new ones.
+const AUTO_SCHEDULE_AVAILABLE = false;
+
 function setScheduleMode(mode) {
+    if (!AUTO_SCHEDULE_AVAILABLE && String(mode || "").toLowerCase() === "auto") return;
     const seq = getActiveSequenceRecord();
     if (!seq) return;
 
@@ -18827,6 +18831,13 @@ function renderScheduleModeSelector() {
 }
 
 if (autoButton) {
+    autoButton.disabled = !AUTO_SCHEDULE_AVAILABLE;
+    if (!AUTO_SCHEDULE_AVAILABLE) {
+        Object.assign(autoButton.style, {
+            color: "#536174", background: "#e2e8f0", borderColor: "#aeb9c8",
+            boxShadow: "none", fontWeight: "600", opacity: "1", cursor: "not-allowed"
+        });
+    } else {
     const active = mode === "auto";
 
     autoButton.style.fontWeight = active ? "700" : "500";
@@ -18837,6 +18848,7 @@ if (autoButton) {
     autoButton.style.boxShadow = active
         ? "0 1px 3px rgba(0,0,0,0.12)"
         : "none";
+    }
 }
 
         if (description) {
